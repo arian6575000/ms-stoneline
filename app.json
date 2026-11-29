@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "MS StoneLine",
+    "slug": "ms-stoneline",
+    "scheme": "msstoneline",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0E1514"
+    },
+    "android": {
+      "package": "com.retailx.stoneline",
+      "adaptiveIcon": {
+        "backgroundColor": "#12615A",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock MS StoneLine with Face ID"
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#12615A"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Attach site photos and documents.",
+          "cameraPermission": "Take site photos to attach to jobs."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Import customers from your phone contacts."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan product barcodes and take site photos.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "project": {
+    "name": "MS StoneLine",
+    "code": "ms-stoneline",
+    "platform": "android_apk",
+    "icon": "cube",
+    "description": "Offline marble & tile business manager: customers, sites, stock, billing, quotations, purchases, staff, reports (Android).",
+    "current_version": "1.0.0",
+    "min_supported_version": "1.0.0"
+  },
+  "permission_schema": [
+    {
+      "module": "sales",
+      "label": "Sales",
+      "icon": "receipt",
+      "description": "Quotations, site tracker and scanner billing.",
+      "features": [
+        {
+          "key": "quotations.manage",
+          "label": "Quotations",
+          "description": "Create quotations and convert them to bills",
+          "default": true
+        },
+        {
+          "key": "sites.tracker",
+          "label": "Site job tracker",
+          "description": "Site stages, photos and job costing",
+          "default": true
+        },
+        {
+          "key": "billing.scanner",
+          "label": "Barcode scanner",
+          "description": "Scan products at billing and in stock",
+          "default": true
+        }
+      ]
+    },
+    {
+      "module": "operations",
+      "label": "Operations",
+      "icon": "construct",
+      "description": "Purchases, suppliers, staff and tools.",
+      "features": [
+        {
+          "key": "purchases.manage",
+          "label": "Suppliers & purchases",
+          "description": "Supplier ledger and stock purchases",
+          "default": true
+        },
+        {
+          "key": "employees.manage",
+          "label": "Staff & attendance",
+          "description": "Attendance, wages and advances",
+          "default": true
+        },
+        {
+          "key": "tools.calculator",
+          "label": "Tile calculator",
+          "description": "Area, wastage and box calculator",
+          "default": true
+        }
+      ]
+    },
+    {
+      "module": "insights",
+      "label": "Insights",
+      "icon": "stats-chart",
+      "description": "Reports and PDFs.",
+      "features": [
+        {
+          "key": "reports.view",
+          "label": "Reports & analytics",
+          "description": "Sales, profit, receivables and stock reports",
+          "default": true
+        },
+        {
+          "key": "print.pdf",
+          "label": "PDF documents",
+          "description": "Invoices, quotations and statements as PDF",
+          "default": true
+        }
+      ]
+    },
+    {
+      "module": "data",
+      "label": "Data tools",
+      "icon": "swap-vertical",
+      "description": "Import, export and backup.",
+      "features": [
+        {
+          "key": "data.importExport",
+          "label": "Import / Export (CSV)",
+          "description": "Export customers, products and bills as CSV",
+          "default": true
+        },
+        {
+          "key": "data.backup",
+          "label": "Backup & Restore",
+          "description": "Encrypted backup file, restore and old-app import",
+          "default": true
+        }
+      ]
+    }
+  ]
+}
