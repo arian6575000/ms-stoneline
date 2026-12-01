@@ -1,3 +1,4 @@
+import { logError } from '../lib/diag';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,6 +21,8 @@ interface Ctx {
   saveSettings: (s: Settings) => Promise<void>;
   reloadSettings: () => Promise<void>;
   toast: (msg: string, type?: ToastType) => void;
+  /** Log the real error (More → Diagnostics) and show "<what failed>: <why>". */
+  fail: (what: string, e: unknown) => void;
   confirm: (message: string, opts?: { title?: string; danger?: boolean; okLabel?: string }) => Promise<boolean>;
   refreshReminders: () => void;
 }
@@ -59,6 +62,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 2400);
   }, [anim]);
 
+  const fail = useCallback((what: string, e: unknown) => { const why = logError(what, e); toast(`${what}: ${why}`.slice(0, 160), 'error'); }, [toast]);
+
   const confirm = useCallback((message: string, opts: { title?: string; danger?: boolean; okLabel?: string } = {}) =>
     new Promise<boolean>((resolve) => {
       Alert.alert(opts.title || 'Are you sure?', message, [
@@ -67,8 +72,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ], { cancelable: true, onDismiss: () => resolve(false) });
     }), []);
 
-  const value = useMemo<Ctx>(() => ({ settings, version, bump, saveSettings, reloadSettings, toast, confirm, refreshReminders }),
-    [settings, version, bump, saveSettings, reloadSettings, toast, confirm, refreshReminders]);
+  const value = useMemo<Ctx>(() => ({ settings, version, bump, saveSettings, reloadSettings, toast, fail, confirm, refreshReminders }),
+    [settings, version, bump, saveSettings, reloadSettings, toast, fail, confirm, refreshReminders]);
 
   return (
     <AppCtx.Provider value={value}>
