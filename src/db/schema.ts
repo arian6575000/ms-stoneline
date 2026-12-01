@@ -10,7 +10,7 @@ export interface Db {
   withTransactionAsync(task: () => Promise<void>): Promise<void>;
 }
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   // v1 — initial schema
   `
   CREATE TABLE settings (id TEXT PRIMARY KEY NOT NULL, data TEXT NOT NULL);
@@ -266,6 +266,16 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_attachments_site ON attachments(site_id);
   CREATE INDEX idx_attachments_customer ON attachments(customer_id);
+  `,
+  // v2 — measurement sheets and per-item discounts on bills / quotations, contract terms, purchase discount + tax
+  `
+  ALTER TABLE bill_items ADD COLUMN discount REAL NOT NULL DEFAULT 0;
+  ALTER TABLE bill_items ADD COLUMN calc TEXT NOT NULL DEFAULT '';
+  ALTER TABLE quotation_items ADD COLUMN discount REAL NOT NULL DEFAULT 0;
+  ALTER TABLE quotation_items ADD COLUMN calc TEXT NOT NULL DEFAULT '';
+  ALTER TABLE quotations ADD COLUMN terms TEXT NOT NULL DEFAULT '';
+  ALTER TABLE purchases ADD COLUMN discount REAL NOT NULL DEFAULT 0;
+  ALTER TABLE purchases ADD COLUMN tax REAL NOT NULL DEFAULT 0;
   `,
 ];
 
