@@ -32,6 +32,8 @@
     "expo-splash-screen": "~58.0.10",
     "expo-sqlite": "~58.0.13",
     "expo-status-bar": "~58.0.3",
+    "jsbarcode": "^3.12.3",
+    "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-native": "0.88.0",
     "react-native-safe-area-context": "~5.10.1",
@@ -42,6 +44,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "~19.3.0",
     "react-dom": "^19.3.0",
     "react-native-web": "^0.21.4",
@@ -53,7 +56,7 @@
     "start": "expo start",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/theme.test.ts"
+    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/measure.test.ts && tsx tests/theme.test.ts"
   },
   "private": true
 }

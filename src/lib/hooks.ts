@@ -7,15 +7,22 @@ import { useApp } from '../ctx/AppContext';
  * `loading` is true only for the first load so lists do not flash skeletons on every refresh.
  */
 export function useData<T>(loader: () => Promise<T>, deps: unknown[] = []) {
-  const { version } = useApp();
+  const { version, fail } = useApp();
+  const lastFail = useRef('');
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const run = useCallback(async () => {
     const n = ++seq.current;
-    try { const d = await loader(); if (n === seq.current) { setData(d); setError(null); } }
-    catch (e: any) { if (n === seq.current) setError(String(e?.message || e)); }
+    try { const d = await loader(); if (n === seq.current) { setData(d); setError(null); lastFail.current = ''; } }
+    catch (e: any) {
+      if (n === seq.current) {
+        const msg = String(e?.message || e); setError(msg);
+        // Never fail silently: record the real cause and tell the user once per distinct error.
+        if (lastFail.current !== msg) { lastFail.current = msg; fail('Could not load data', e); }
+      }
+    }
     finally { if (n === seq.current) setLoading(false); }
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { run(); }, [run, version]);
