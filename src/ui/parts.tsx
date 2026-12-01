@@ -11,6 +11,8 @@ import type { BillRow, QuoteRow, SiteRow } from '../db/repo';
 import { Fmt } from '../lib/format';
 import { radius, space } from '../lib/theme';
 import { daysFromToday } from '../lib/dates';
+import { measureLines } from '../lib/measure';
+import type { CalcDetails } from '../db/types';
 
 export const CustomerRow = memo(function CustomerRow({ customer, onPress, onLongPress, onCall }: { customer: CustomerWithBalance; onPress: () => void; onLongPress: () => void; onCall?: () => void }) {
   const { c } = useTheme();
@@ -144,3 +146,15 @@ export function InfoLine({ icon, text, onPress }: { icon: React.ComponentProps<t
   );
 }
 export const Divider = () => { const { c } = useTheme(); return <View style={{ height: 1, backgroundColor: c.border, marginVertical: space.sm, borderRadius: radius.sm }} />; };
+
+/** The measurement sheet under an item: areas, deductions, wastage and the total square feet. */
+export function MeasureBlock({ calc, qty, compact }: { calc: CalcDetails | null | undefined; qty: number; compact?: boolean }) {
+  const { c } = useTheme();
+  const lines = measureLines(calc, qty);
+  if (!lines.length) return null;
+  return (
+    <View style={{ marginTop: 6, padding: compact ? 8 : 10, backgroundColor: c.surfaceAlt, borderRadius: radius.md, borderWidth: 1, borderColor: c.border, gap: 1 }}>
+      {lines.map((l, i) => <T key={i} v="caption" color={l.kind === 'head' ? c.textMuted : l.kind === 'total' ? c.text : c.textMuted} style={{ paddingLeft: l.kind === 'head' ? 0 : 14, fontFamily: undefined }}>{l.text}</T>)}
+    </View>
+  );
+}
