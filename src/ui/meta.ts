@@ -16,6 +16,8 @@ export const QUOTE_STATUS_META: Record<QuoteStatus, { label: string; tone: Tone;
   sent: { label: 'Sent', tone: 'accent', icon: 'paper-plane' },
   accepted: { label: 'Accepted', tone: 'success', icon: 'checkmark-circle' },
   rejected: { label: 'Rejected', tone: 'danger', icon: 'close-circle' },
+  contract: { label: 'Contract', tone: 'secondary', icon: 'ribbon' },
+  completed: { label: 'Completed', tone: 'success', icon: 'checkmark-done' },
   converted: { label: 'Billed', tone: 'primary', icon: 'receipt' },
 };
 
@@ -32,7 +34,7 @@ export const ATTENDANCE_META: Record<AttendanceStatus, { label: string; short: s
   absent: { label: 'Absent', short: 'A', tone: 'danger', color: (c) => c.danger },
 };
 
-export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', bank: 'Bank', jazzcash: 'JazzCash', easypaisa: 'Easypaisa', cheque: 'Cheque' };
+export const METHOD_LABEL: Record<string, string> = { cash: 'Cash', bank: 'Bank', jazzcash: 'JazzCash', easypaisa: 'Easypaisa', card: 'Card', cheque: 'Cheque' };
 
 export const CATEGORY_ICON: Record<string, IconName> = {
   Marble: 'diamond', Granite: 'cube', Tile: 'grid', Onyx: 'sparkles', Adhesive: 'color-fill', Installation: 'hammer', Polishing: 'sparkles', Cutting: 'cut', Transport: 'car',

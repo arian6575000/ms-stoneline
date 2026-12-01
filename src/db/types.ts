@@ -18,10 +18,10 @@ export const DEFAULT_STAGES = ['Measurement', 'Material delivery', 'Fitting', 'P
 export const DOC_STATUS = ['unpaid', 'partial', 'paid'] as const;
 export type BillStatus = (typeof DOC_STATUS)[number];
 
-export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'converted'] as const;
+export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected', 'contract', 'completed', 'converted'] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 
-export const PAY_METHODS = ['cash', 'bank', 'jazzcash', 'easypaisa', 'cheque'] as const;
+export const PAY_METHODS = ['cash', 'bank', 'jazzcash', 'easypaisa', 'card', 'cheque'] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
 
 export const EXPENSE_CATEGORIES = ['Transport', 'Labour', 'Fuel', 'Rent', 'Utilities', 'Tools', 'Repair', 'Food', 'Other'] as const;
@@ -51,21 +51,25 @@ export interface Bill {
   id: number; number: string; customerId: number | null; siteId: number | null; date: number; dueDate: string; subtotal: number; discount: number;
   taxRate: number; tax: number; total: number; paid: number; status: BillStatus; notes: string; createdAt: number;
 }
-export interface BillItem { id: number; billId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number }
+/** One measured area: length × width in feet. */
+export interface CalcRow { label: string; l: number; w: number }
+/** Measurement sheet behind a quantity (areas to cover, deductions, wastage %). Shown on bills and quotations. */
+export interface CalcDetails { areas: CalcRow[]; deducts: CalcRow[]; waste: number }
+export interface BillItem { id: number; billId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; discount: number; total: number; calc: CalcDetails | null }
 export interface Payment { id: number; billId: number | null; customerId: number | null; amount: number; method: PayMethod; date: number; note: string; createdAt: number }
 
 export interface Quotation {
   id: number; number: string; customerId: number | null; siteId: number | null; date: number; validUntil: string; subtotal: number; discount: number;
-  taxRate: number; tax: number; total: number; status: QuoteStatus; notes: string; billId: number | null; createdAt: number;
+  taxRate: number; tax: number; total: number; status: QuoteStatus; notes: string; terms: string; billId: number | null; createdAt: number;
 }
-export interface QuoteItem { id: number; quotationId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number }
+export interface QuoteItem { id: number; quotationId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; discount: number; total: number; calc: CalcDetails | null }
 
 /** Editable line used by the bill / quotation editor and repo create functions. */
-export interface LineInput { productId: number | null; name: string; unit: string; qty: number; price: number; cost: number }
+export interface LineInput { productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; discount?: number; calc?: CalcDetails | null }
 
 export interface Supplier { id: number; name: string; phone: string; city: string; address: string; notes: string; createdAt: number }
 export interface SupplierWithBalance extends Supplier { purchased: number; paid: number; balance: number }
-export interface Purchase { id: number; supplierId: number; date: number; total: number; paid: number; notes: string; createdAt: number }
+export interface Purchase { id: number; supplierId: number; date: number; total: number; paid: number; discount: number; tax: number; notes: string; createdAt: number }
 export interface PurchaseItem { id: number; purchaseId: number; productId: number | null; name: string; qty: number; cost: number; total: number }
 export interface SupplierPayment { id: number; supplierId: number; purchaseId: number | null; amount: number; method: PayMethod; date: number; note: string }
 
@@ -82,10 +86,13 @@ export interface Settings {
   businessName: string; ownerName: string; phone: string; address: string; currency: string; countryCode: string;
   theme: 'light' | 'dark' | 'system'; haptics: boolean; notifyEnabled: boolean; reminderHour: number; onboarded: boolean; lastBackupAt: number;
   defaultTaxRate: number; defaultDueDays: number; wastagePct: number; invoiceFooter: string; billSeq: number; quoteSeq: number;
+  website: string; contractTerms: string; receiptWidth: 58 | 80;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   businessName: 'My Stone Business', ownerName: '', phone: '', address: '', currency: 'Rs', countryCode: '92',
   theme: 'system', haptics: true, notifyEnabled: false, reminderHour: 9, onboarded: false, lastBackupAt: 0,
   defaultTaxRate: 0, defaultDueDays: 15, wastagePct: 10, invoiceFooter: 'Thank you for your business.', billSeq: 0, quoteSeq: 0,
+  website: '', receiptWidth: 80,
+  contractTerms: '1. Rates are as per this agreement; extra work is charged separately.\n2. Material is billed on measured area including agreed wastage.\n3. Advance payment is non-refundable once material is cut.\n4. Balance is due on completion of the work.',
 };

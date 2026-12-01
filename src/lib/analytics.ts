@@ -9,6 +9,8 @@ export interface Rows {
   products: { type: string; stock: number; cost: number; price: number; lowStock: number }[];
   payablesDue: number;
   openSites: number;
+  agreements: number;
+  estimates: number;
 }
 
 export const startOfDay = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -47,7 +49,7 @@ export function dashboardStats(r: Rows, nowMs = Date.now()) {
     payables: r.payablesDue,
     stockValue: Math.round(sum(materials.map((p) => Math.max(0, p.stock) * p.cost))),
     lowStockCount: materials.filter((p) => p.lowStock > 0 && p.stock <= p.lowStock).length,
-    openSites: r.openSites,
+    openSites: r.openSites, agreements: r.agreements, estimates: r.estimates,
   };
 }
 
@@ -96,4 +98,11 @@ export function tileCalc(o: { areas: number[]; deductions: number[]; wastagePct:
   const pieces = tileSqft > 0 ? Math.ceil(total / tileSqft) : 0;
   const boxes = pieces > 0 && o.perBox && o.perBox > 0 ? Math.ceil(pieces / o.perBox) : 0;
   return { gross: Math.round(gross * 100) / 100, net: Math.round(net * 100) / 100, wastage: Math.round(wastage * 100) / 100, total, tileSqft, pieces, boxes };
+}
+
+/** Sites ranked by what was billed on them in the period. */
+export function topSites(r: Rows, names: Record<number, string>, from: number, to: number, n = 5) {
+  const m = new Map<number, number>();
+  for (const b of r.bills) if (b.siteId && b.date >= from && b.date < to) m.set(b.siteId, (m.get(b.siteId) || 0) + b.total);
+  return [...m.entries()].map(([id, value]) => ({ id, name: names[id] || 'Site', value })).sort((a, b) => b.value - a.value).slice(0, n);
 }
