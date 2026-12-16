@@ -7,12 +7,13 @@ import { useTheme } from '../../ctx/ThemeContext';
 import { useData } from '../../lib/hooks';
 import { Repo } from '../../db/repo';
 import { QUOTE_STATUSES, QuoteStatus, UNIT_LABEL } from '../../db/types';
-import { quotationHtml, sharePdf } from '../../lib/pdf';
+import { itemCalcLines, quotationHtml, sharePdf } from '../../lib/pdf';
 import { whatsapp } from '../../lib/contact';
 import { Fmt } from '../../lib/format';
 import { space } from '../../lib/theme';
 import { Badge, Button, Card, EmptyState, Header, Hero, IconButton, Pressy, Screen, SectionHeader, Skeleton, T } from '../../ui/kit';
 import { ActionMenu, OptionSheet } from '../../ui/Sheet';
+import { CalcDetail } from '../../ui/CalcDetail';
 import { QUOTE_STATUS_META } from '../../ui/meta';
 import { useCan } from '../../license/LicenseGate';
 
@@ -30,7 +31,7 @@ export default function QuotationDetail() {
   if (!loading && !data) return <View style={{ flex: 1, backgroundColor: c.bg }}><Header title="Quotation" back /><EmptyState icon="document-text" title="Quotation not found" message="It may have been deleted." /></View>;
   const q = data?.q; const m = q ? QUOTE_STATUS_META[q.status] : null;
 
-  const text = () => { if (!data) return ''; const { q: x, items } = data; return [`*${settings.businessName}*`, `Quotation ${x.number} · ${Fmt.date(x.date, true)}`, '', ...items.map((i) => `• ${i.name} — ${Fmt.qty(i.qty)} ${UNIT_LABEL[i.unit] || i.unit} × ${Fmt.money(i.price)}`), '', `*Total: ${Fmt.money(x.total)}*`, x.validUntil ? `Valid until ${Fmt.date(x.validUntil, true)}` : '', '', settings.invoiceFooter].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n'); };
+  const text = () => { if (!data) return ''; const { q: x, items } = data; return [`*${settings.businessName}*`, `Quotation ${x.number} · ${Fmt.date(x.date, true)}`, '', ...items.flatMap((i) => [`• ${i.name} — ${Fmt.qty(i.qty)} ${UNIT_LABEL[i.unit] || i.unit} × ${Fmt.money(i.price)}`, ...(x.showCalc ? itemCalcLines(i.calcJson) : [])]), '', `*Total: ${Fmt.money(x.total)}*`, x.validUntil ? `Valid until ${Fmt.date(x.validUntil, true)}` : '', '', settings.invoiceFooter].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n'); };
   const send = () => { if (!data) return; if (data.customer?.phone) { whatsapp(data.customer.phone, settings.countryCode, text()); } else Share.share({ message: text() }); if (q!.status === 'draft') Repo.setQuoteStatus(qid, 'sent').then(bump); };
   const pdf = async () => { if (!data) return; try { await sharePdf(quotationHtml(data.q, data.items, data.customer, data.site, settings), data.q.number); } catch { toast('Could not create the PDF', 'error'); } };
   const convert = async () => {
@@ -63,7 +64,7 @@ export default function QuotationDetail() {
             </Card>
             <SectionHeader title="Items" />
             <Card pad="md" style={{ gap: space.md }}>
-              {data.items.map((i) => <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}><View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T></View><T v="bodyStrong">{Fmt.money(i.total)}</T></View>)}
+              {data.items.map((i) => <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}><View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} /></View><T v="bodyStrong">{Fmt.money(i.total)}</T></View>)}
               <View style={{ height: 1, backgroundColor: c.border }} />
               {q.discount ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T v="body" color={c.textMuted}>Discount</T><T v="body">− {Fmt.money(q.discount)}</T></View> : null}
               {q.tax ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T v="body" color={c.textMuted}>Tax ({Fmt.qty(q.taxRate)}%)</T><T v="body">{Fmt.money(q.tax)}</T></View> : null}
@@ -76,6 +77,7 @@ export default function QuotationDetail() {
       <OptionSheet<QuoteStatus> visible={statusOpen} onClose={() => setStatusOpen(false)} title="Quotation status" value={q?.status} options={QUOTE_STATUSES.filter((s) => s !== 'converted').map((s) => ({ key: s, label: QUOTE_STATUS_META[s].label, icon: QUOTE_STATUS_META[s].icon }))} onPick={async (s) => { await Repo.setQuoteStatus(qid, s); bump(); }} />
       <ActionMenu visible={menu} onClose={() => setMenu(false)} title={q?.number} actions={[
         ...(q && q.status !== 'converted' ? [{ label: 'Edit quotation', icon: 'create' as const, onPress: () => router.push({ pathname: '/doc/edit', params: { kind: 'quote', id: String(qid) } }) }, { label: 'Change status', icon: 'flag' as const, onPress: () => setStatusOpen(true) }] : []),
+        ...(data?.items.some((i) => i.calcJson) ? [{ label: q?.showCalc ? 'Hide calculation on quotation' : 'Show calculation on quotation', icon: 'calculator' as const, hint: 'Applies to the PDF and shared text', onPress: async () => { await Repo.setShowCalc('quote', qid, !q?.showCalc); bump(); toast(q?.showCalc ? 'Calculation hidden' : 'Calculation will show on the quotation'); } }] : []),
         { label: 'Delete quotation', icon: 'trash' as const, danger: true, onPress: remove },
       ]} />
     </View>
