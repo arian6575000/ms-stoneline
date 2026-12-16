@@ -32,13 +32,13 @@ const toProduct = (r: any): Product => ({
 });
 const toBill = (r: any): Bill => ({
   id: r.id, number: r.number, customerId: r.customer_id ?? null, siteId: r.site_id ?? null, date: r.date, dueDate: r.due_date || '', subtotal: r.subtotal || 0, discount: r.discount || 0,
-  taxRate: r.tax_rate || 0, tax: r.tax || 0, total: r.total || 0, paid: r.paid || 0, status: (r.status || 'unpaid') as BillStatus, notes: r.notes || '', createdAt: r.created_at,
+  taxRate: r.tax_rate || 0, tax: r.tax || 0, total: r.total || 0, paid: r.paid || 0, status: (r.status || 'unpaid') as BillStatus, notes: r.notes || '', showCalc: !!r.show_calc, createdAt: r.created_at,
 });
-const toLine = (r: any): BillItem => ({ id: r.id, billId: r.bill_id, productId: r.product_id ?? null, name: r.name, unit: r.unit || '', qty: r.qty || 0, price: r.price || 0, cost: r.cost || 0, total: r.total || 0 });
+const toLine = (r: any): BillItem => ({ id: r.id, billId: r.bill_id, productId: r.product_id ?? null, name: r.name, unit: r.unit || '', qty: r.qty || 0, price: r.price || 0, cost: r.cost || 0, total: r.total || 0, calcJson: r.calc_json || '' });
 const toPayment = (r: any): Payment => ({ id: r.id, billId: r.bill_id ?? null, customerId: r.customer_id ?? null, amount: r.amount, method: (r.method || 'cash') as PayMethod, date: r.date, note: r.note || '', createdAt: r.created_at });
 const toQuote = (r: any): Quotation => ({
   id: r.id, number: r.number, customerId: r.customer_id ?? null, siteId: r.site_id ?? null, date: r.date, validUntil: r.valid_until || '', subtotal: r.subtotal || 0, discount: r.discount || 0,
-  taxRate: r.tax_rate || 0, tax: r.tax || 0, total: r.total || 0, status: (r.status || 'draft') as QuoteStatus, notes: r.notes || '', billId: r.bill_id ?? null, createdAt: r.created_at,
+  taxRate: r.tax_rate || 0, tax: r.tax || 0, total: r.total || 0, status: (r.status || 'draft') as QuoteStatus, notes: r.notes || '', billId: r.bill_id ?? null, showCalc: !!r.show_calc, createdAt: r.created_at,
 });
 const toSupplier = (r: any): Supplier => ({ id: r.id, name: r.name, phone: r.phone || '', city: r.city || '', address: r.address || '', notes: r.notes || '', createdAt: r.created_at });
 const toPurchase = (r: any): Purchase => ({ id: r.id, supplierId: r.supplier_id, date: r.date, total: r.total || 0, paid: r.paid || 0, notes: r.notes || '', createdAt: r.created_at });
@@ -244,7 +244,7 @@ export const Repo = {
   async productCategories(): Promise<string[]> { return (await db.getAllAsync<any>("SELECT DISTINCT category FROM products WHERE category <> '' ORDER BY category COLLATE NOCASE")).map((r) => r.category as string); },
 
   // ---------------- Bills ----------------
-  async createBill(b: { customerId: number | null; siteId?: number | null; date?: number; dueDate?: string; discount?: number; taxRate?: number; notes?: string; paidNow?: number; method?: PayMethod }, lines: LineInput[]): Promise<number> {
+  async createBill(b: { customerId: number | null; siteId?: number | null; date?: number; dueDate?: string; discount?: number; taxRate?: number; notes?: string; paidNow?: number; method?: PayMethod; showCalc?: boolean }, lines: LineInput[]): Promise<number> {
     const clean = lines.filter((l) => l.name.trim() && qty2(l.qty) > 0);
     if (!clean.length) throw new Error('noLines');
     const tot = computeTotals(clean, b.discount || 0, b.taxRate || 0);
@@ -254,11 +254,11 @@ export const Repo = {
     await db.withTransactionAsync(async () => {
       const number = await Repo.nextNumber('bill');
       id = (await db.runAsync(
-        'INSERT INTO bills (number, customer_id, site_id, date, due_date, subtotal, discount, tax_rate, tax, total, paid, status, notes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        [number, b.customerId ?? null, b.siteId ?? null, date, b.dueDate || '', tot.subtotal, tot.discount, b.taxRate || 0, tot.tax, tot.total, paid, statusFor(tot.total, paid), b.notes || '', t])).lastInsertRowId;
+        'INSERT INTO bills (number, customer_id, site_id, date, due_date, subtotal, discount, tax_rate, tax, total, paid, status, notes, show_calc, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [number, b.customerId ?? null, b.siteId ?? null, date, b.dueDate || '', tot.subtotal, tot.discount, b.taxRate || 0, tot.tax, tot.total, paid, statusFor(tot.total, paid), b.notes || '', bool(b.showCalc), t])).lastInsertRowId;
       for (const l of clean) {
         const q = qty2(l.qty);
-        await db.runAsync('INSERT INTO bill_items (bill_id, product_id, name, unit, qty, price, cost, total) VALUES (?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', q, rnd(l.price), rnd(l.cost), rnd(q * l.price)]);
+        await db.runAsync('INSERT INTO bill_items (bill_id, product_id, name, unit, qty, price, cost, total, calc_json) VALUES (?,?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', q, rnd(l.price), rnd(l.cost), rnd(q * l.price), l.calc || '']);
         if (l.productId) {
           const pr = await db.getFirstAsync<any>('SELECT type FROM products WHERE id = ?', [l.productId]);
           if (pr?.type === 'material') await Repo.adjustStock(l.productId, -q, 'sale', number);
@@ -337,27 +337,27 @@ export const Repo = {
   },
 
   // ---------------- Quotations ----------------
-  async createQuotation(q: { customerId: number | null; siteId?: number | null; date?: number; validUntil?: string; discount?: number; taxRate?: number; notes?: string; status?: QuoteStatus }, lines: LineInput[]): Promise<number> {
+  async createQuotation(q: { customerId: number | null; siteId?: number | null; date?: number; validUntil?: string; discount?: number; taxRate?: number; notes?: string; status?: QuoteStatus; showCalc?: boolean }, lines: LineInput[]): Promise<number> {
     const clean = lines.filter((l) => l.name.trim() && qty2(l.qty) > 0);
     if (!clean.length) throw new Error('noLines');
     const tot = computeTotals(clean, q.discount || 0, q.taxRate || 0);
     let id = 0;
     await db.withTransactionAsync(async () => {
       const number = await Repo.nextNumber('quote');
-      id = (await db.runAsync('INSERT INTO quotations (number, customer_id, site_id, date, valid_until, subtotal, discount, tax_rate, tax, total, status, notes, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        [number, q.customerId ?? null, q.siteId ?? null, q.date ?? now(), q.validUntil || '', tot.subtotal, tot.discount, q.taxRate || 0, tot.tax, tot.total, q.status || 'draft', q.notes || '', now()])).lastInsertRowId;
-      for (const l of clean) await db.runAsync('INSERT INTO quotation_items (quotation_id, product_id, name, unit, qty, price, cost, total) VALUES (?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', qty2(l.qty), rnd(l.price), rnd(l.cost), rnd(qty2(l.qty) * l.price)]);
+      id = (await db.runAsync('INSERT INTO quotations (number, customer_id, site_id, date, valid_until, subtotal, discount, tax_rate, tax, total, status, notes, show_calc, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [number, q.customerId ?? null, q.siteId ?? null, q.date ?? now(), q.validUntil || '', tot.subtotal, tot.discount, q.taxRate || 0, tot.tax, tot.total, q.status || 'draft', q.notes || '', bool(q.showCalc), now()])).lastInsertRowId;
+      for (const l of clean) await db.runAsync('INSERT INTO quotation_items (quotation_id, product_id, name, unit, qty, price, cost, total, calc_json) VALUES (?,?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', qty2(l.qty), rnd(l.price), rnd(l.cost), rnd(qty2(l.qty) * l.price), l.calc || '']);
     });
     return id;
   },
-  async updateQuotation(id: number, q: { customerId: number | null; siteId?: number | null; validUntil?: string; discount?: number; taxRate?: number; notes?: string }, lines: LineInput[]) {
+  async updateQuotation(id: number, q: { customerId: number | null; siteId?: number | null; validUntil?: string; discount?: number; taxRate?: number; notes?: string; showCalc?: boolean }, lines: LineInput[]) {
     const clean = lines.filter((l) => l.name.trim() && qty2(l.qty) > 0);
     if (!clean.length) throw new Error('noLines');
     const tot = computeTotals(clean, q.discount || 0, q.taxRate || 0);
     await db.withTransactionAsync(async () => {
-      await db.runAsync('UPDATE quotations SET customer_id=?, site_id=?, valid_until=?, subtotal=?, discount=?, tax_rate=?, tax=?, total=?, notes=? WHERE id=?', [q.customerId ?? null, q.siteId ?? null, q.validUntil || '', tot.subtotal, tot.discount, q.taxRate || 0, tot.tax, tot.total, q.notes || '', id]);
+      await db.runAsync('UPDATE quotations SET customer_id=?, site_id=?, valid_until=?, subtotal=?, discount=?, tax_rate=?, tax=?, total=?, notes=?, show_calc=? WHERE id=?', [q.customerId ?? null, q.siteId ?? null, q.validUntil || '', tot.subtotal, tot.discount, q.taxRate || 0, tot.tax, tot.total, q.notes || '', bool(q.showCalc), id]);
       await db.runAsync('DELETE FROM quotation_items WHERE quotation_id = ?', [id]);
-      for (const l of clean) await db.runAsync('INSERT INTO quotation_items (quotation_id, product_id, name, unit, qty, price, cost, total) VALUES (?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', qty2(l.qty), rnd(l.price), rnd(l.cost), rnd(qty2(l.qty) * l.price)]);
+      for (const l of clean) await db.runAsync('INSERT INTO quotation_items (quotation_id, product_id, name, unit, qty, price, cost, total, calc_json) VALUES (?,?,?,?,?,?,?,?,?)', [id, l.productId ?? null, l.name.trim(), l.unit || '', qty2(l.qty), rnd(l.price), rnd(l.cost), rnd(qty2(l.qty) * l.price), l.calc || '']);
     });
   },
   async listQuotations(f: { q?: string; status?: QuoteStatus | 'all'; customerId?: number } = {}): Promise<QuoteRow[]> {
@@ -369,8 +369,10 @@ export const Repo = {
   },
   async getQuotation(id: number): Promise<QuoteRow | null> { const r = await db.getFirstAsync<any>(`${QUOTE_SELECT} WHERE q.id = ?`, [id]); return r ? toQuoteRow(r) : null; },
   async getQuoteItems(id: number): Promise<QuoteItem[]> {
-    return (await db.getAllAsync<any>('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id', [id])).map((r) => ({ id: r.id, quotationId: r.quotation_id, productId: r.product_id ?? null, name: r.name, unit: r.unit || '', qty: r.qty, price: r.price, cost: r.cost, total: r.total }));
+    return (await db.getAllAsync<any>('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id', [id])).map((r) => ({ id: r.id, quotationId: r.quotation_id, productId: r.product_id ?? null, name: r.name, unit: r.unit || '', qty: r.qty, price: r.price, cost: r.cost, total: r.total, calcJson: r.calc_json || '' }));
   },
+  /** Turn the calculation on / off on a saved bill or quotation (PDF, share text). */
+  async setShowCalc(kind: 'bill' | 'quote', id: number, on: boolean) { await db.runAsync(`UPDATE ${kind === 'bill' ? 'bills' : 'quotations'} SET show_calc = ? WHERE id = ?`, [bool(on), id]); },
   async setQuoteStatus(id: number, status: QuoteStatus) { await db.runAsync('UPDATE quotations SET status=? WHERE id=?', [status, id]); },
   async deleteQuotation(id: number) { await db.runAsync('DELETE FROM quotations WHERE id = ?', [id]); },
   /** Turn an accepted quotation into a bill (stock is deducted then) and link the two. */
@@ -379,8 +381,8 @@ export const Repo = {
     if (!q) throw new Error('Quotation not found');
     if (q.billId) return q.billId;
     const items = await Repo.getQuoteItems(id);
-    const billId = await Repo.createBill({ customerId: q.customerId, siteId: q.siteId, discount: q.discount, taxRate: q.taxRate, notes: q.notes, dueDate: o.dueDate, paidNow: o.paidNow, method: o.method },
-      items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, qty: i.qty, price: i.price, cost: i.cost })));
+    const billId = await Repo.createBill({ customerId: q.customerId, siteId: q.siteId, discount: q.discount, taxRate: q.taxRate, notes: q.notes, dueDate: o.dueDate, paidNow: o.paidNow, method: o.method, showCalc: q.showCalc },
+      items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, qty: i.qty, price: i.price, cost: i.cost, calc: i.calcJson })));
     await db.runAsync("UPDATE quotations SET status='converted', bill_id=? WHERE id=?", [billId, id]);
     return billId;
   },
