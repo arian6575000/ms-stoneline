@@ -13,6 +13,7 @@ import { Fmt } from '../../lib/format';
 import { space } from '../../lib/theme';
 import { Badge, Button, Card, EmptyState, Header, Hero, IconButton, Pressy, Screen, SectionHeader, Skeleton, T } from '../../ui/kit';
 import { ActionMenu } from '../../ui/Sheet';
+import { CalcDetail } from '../../ui/CalcDetail';
 import { PaymentSheet } from '../../ui/parts';
 import { BILL_STATUS_META, METHOD_LABEL } from '../../ui/meta';
 import { useCan } from '../../license/LicenseGate';
@@ -67,7 +68,7 @@ export default function BillDetail() {
             <Card pad="md" style={{ gap: space.md }}>
               {data.items.map((i) => (
                 <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}>
-                  <View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T></View>
+                  <View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} /></View>
                   <T v="bodyStrong">{Fmt.money(i.total)}</T>
                 </View>
               ))}
@@ -97,6 +98,7 @@ export default function BillDetail() {
       </Screen>
       <PaymentSheet visible={pay} onClose={() => setPay(false)} suggested={due} hint={`${Fmt.money(due)} is still due on this bill.`} onSave={async (a, mth, n) => { const got = await Repo.addBillPayment(bid, a, mth, n); bump(); toast(got < a ? `Recorded ${Fmt.money(got)} (the amount still due)` : 'Payment recorded', 'success'); }} />
       <ActionMenu visible={menu} onClose={() => setMenu(false)} title={b?.number} actions={[
+        ...(data?.items.some((i) => i.calcJson) ? [{ label: b?.showCalc ? 'Hide calculation on invoice' : 'Show calculation on invoice', icon: 'calculator' as const, hint: 'Applies to the PDF and shared text', onPress: async () => { await Repo.setShowCalc('bill', bid, !b?.showCalc); bump(); toast(b?.showCalc ? 'Calculation hidden' : 'Calculation will show on the invoice'); } }] : []),
         { label: 'Share as text', icon: 'share-social' as const, onPress: () => b && data && Share.share({ message: billText(b, data.items, settings) }) },
         { label: 'Delete bill', icon: 'trash' as const, danger: true, onPress: remove },
       ]} />

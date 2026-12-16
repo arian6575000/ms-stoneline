@@ -79,6 +79,7 @@ export default function Settings() {
 
         <SectionHeader title="Billing defaults" />
         <Card pad={0}>
+          <View style={{ padding: space.lg }}><ToggleRow label="Show calculation on new bills" hint="Prints rooms, deductions and wastage under the items. You can change it on each bill." value={settings.showCalcDefault} onChange={(showCalcDefault) => patch({ showCalcDefault })} /></View>
           <Row icon="receipt" iconColor={c.accent} title="Default tax %" subtitle={settings.defaultTaxRate ? `${settings.defaultTaxRate}% added to new bills` : 'No tax by default'} right={<Stepper label="tax percent" min={0} max={30} value={settings.defaultTaxRate} onChange={(d) => patch({ defaultTaxRate: d })} />} />
           <Row icon="resize" iconColor={c.warning} title="Tile wastage %" subtitle="Used by the calculator" right={<Stepper label="wastage percent" min={0} max={40} value={settings.wastagePct} onChange={(d) => patch({ wastagePct: d })} />} />
           <Row icon="document-text" iconColor={c.secondary} title="Invoice footer" subtitle={settings.invoiceFooter || 'Tap to add a thank-you line'} chevron onPress={() => { setDraft(settings); setBiz(true); }} last />
