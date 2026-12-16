@@ -53,7 +53,7 @@
     "start": "expo start",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/theme.test.ts"
+    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/theme.test.ts && tsx tests/tilecalc.test.ts"
   },
   "private": true
 }
