@@ -10,6 +10,7 @@ import { LineInput, PAY_METHODS, PayMethod, Product, UNIT_LABEL } from '../../db
 import { Badge, Button, Card, Chip, Field, Header, IconButton, Screen, SectionHeader, T } from '../../ui/kit';
 import { CustomerPicker, ProductSheet, SitePicker } from '../../ui/pickers';
 import { CalculatorSheet } from '../../ui/CalculatorSheet';
+import type { CalcState } from '../../lib/tileCalc';
 import { METHOD_LABEL } from '../../ui/meta';
 import { addDays } from '../../lib/dates';
 import { Fmt } from '../../lib/format';
@@ -37,6 +38,7 @@ export default function DocEdit() {
   const [days, setDays] = useState<number>(isQuote ? 15 : settings.defaultDueDays);
   const [paid, setPaid] = useState(''); const [method, setMethod] = useState<PayMethod>('cash'); const [notes, setNotes] = useState('');
   const [pick, setPick] = useState(false); const [calcFor, setCalcFor] = useState<number | null>(null);
+  const [calcs, setCalcs] = useState<Record<number, CalcState>>({}); // saved calculation per line key, so each line reopens its own
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
 
   useEffect(() => {
@@ -143,9 +145,11 @@ export default function DocEdit() {
 
       <ProductSheet visible={pick} onClose={() => setPick(false)} onPick={addProduct} multi />
       <CalculatorSheet visible={calcFor !== null} onClose={() => setCalcFor(null)} applyLabel={calcFor === -1 ? 'Add as custom line' : 'Use this area'}
-        onApply={(sqft, note) => {
-          if (calcFor === -1) setLines((ls) => [...ls, { key: seq++, productId: null, name: `Area work — ${note}`, unit: 'sqft', qty: sqft, price: 0, cost: 0, stock: null, isMaterial: false }]);
-          else if (calcFor != null) setLine(calcFor, { qty: sqft });
+        unit={calcFor != null && calcFor !== -1 ? lines.find((l) => l.key === calcFor)?.unit || 'sqft' : 'sqft'}
+        initial={calcFor != null && calcFor !== -1 ? calcs[calcFor] ?? null : null}
+        onApply={(r) => {
+          if (calcFor === -1) { const k = seq++; setLines((ls) => [...ls, { key: k, productId: null, name: `Area work — ${r.note}`, unit: 'sqft', qty: r.sqft, price: 0, cost: 0, stock: null, isMaterial: false }]); setCalcs((m) => ({ ...m, [k]: r.state })); }
+          else if (calcFor != null) { setLine(calcFor, { qty: r.qty }); setCalcs((m) => ({ ...m, [calcFor]: r.state })); }
         }} />
     </View>
   );
