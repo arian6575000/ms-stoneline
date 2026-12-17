@@ -6,11 +6,12 @@ import { useTheme } from '../ctx/ThemeContext';
 import { Fmt } from '../lib/format';
 import { space } from '../lib/theme';
 import { calcView, parseCalc } from '../lib/tileCalc';
-import { Pressy, T } from './kit';
+import { Button, Pressy, T } from './kit';
+import { CalcCardSheet } from './CalcCardSheet';
 
-export function CalcDetail({ json }: { json: string }) {
+export function CalcDetail({ json, name, sub }: { json: string; name: string; sub?: string }) {
   const { c } = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); const [card, setCard] = useState(false);
   const st = parseCalc(json); if (!st) return null;
   const v = calcView(st); if (!v.zones.some((z) => z.rows.length)) return null;
   return (
@@ -39,8 +40,10 @@ export function CalcDetail({ json }: { json: string }) {
               {z.boxes ? <Row k="Boxes" v={`${z.boxes}`} /> : null}
             </View>
           ))}
+          <Button size="sm" variant="soft" icon="image" label="Share image" onPress={() => setCard(true)} style={{ alignSelf: 'flex-start' }} />
         </View>
       ) : null}
+      <CalcCardSheet visible={card} onClose={() => setCard(false)} state={st} meta={{ title: name, subtitle: sub }} />
     </View>
   );
 }
