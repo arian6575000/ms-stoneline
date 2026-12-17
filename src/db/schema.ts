@@ -267,6 +267,13 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_attachments_site ON attachments(site_id);
   CREATE INDEX idx_attachments_customer ON attachments(customer_id);
   `,
+  // v2 — calculation saved with bill / quotation lines, and the per-document "show calculation" switch
+  `
+  ALTER TABLE bill_items ADD COLUMN calc_json TEXT NOT NULL DEFAULT '';
+  ALTER TABLE quotation_items ADD COLUMN calc_json TEXT NOT NULL DEFAULT '';
+  ALTER TABLE bills ADD COLUMN show_calc INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE quotations ADD COLUMN show_calc INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

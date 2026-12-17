@@ -37,6 +37,7 @@
     "react-native-safe-area-context": "~5.10.1",
     "react-native-screens": "~4.30.0",
     "react-native-svg": "^15.16.1",
+    "react-native-view-shot": "6.1.1",
     "tweetnacl": "^1.0.3",
     "tweetnacl-util": "^0.15.1"
   },
@@ -53,7 +54,7 @@
     "start": "expo start",
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/theme.test.ts && tsx tests/tilecalc.test.ts"
+    "test": "tsx tests/repo.test.ts && tsx tests/backup.test.ts && tsx tests/license.test.ts && tsx tests/analytics.test.ts && tsx tests/csv.test.ts && tsx tests/theme.test.ts && tsx tests/tilecalc.test.ts && tsx tests/calcsave.test.ts"
   },
   "private": true
 }

@@ -6,6 +6,7 @@ import type { BillRow, LedgerEntry, QuoteRow } from '../db/repo';
 import { Fmt } from './format';
 import { CREDIT } from './brand';
 import { UNIT_LABEL } from '../db/types';
+import { calcShort, calcView, parseCalc } from './tileCalc';
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]!));
 type Biz = Pick<Settings, 'businessName' | 'phone' | 'address' | 'invoiceFooter' | 'currency'>;
@@ -24,6 +25,8 @@ const CSS = `
   .due td { color: #C73A37; font-weight: 700; }
   .note { margin-top: 18px; padding: 10px 12px; background: #F6F7F5; border-radius: 8px; white-space: pre-wrap; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; font-size: 10px; color: #5B6764; border-top: 1px solid #E0E4DE; padding-top: 8px; }
+  .ms { margin-top: 10px; page-break-inside: avoid; } .ms h3 { margin: 0 0 4px; font-size: 12px; } .ms .zn { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: #5B6764; margin: 8px 0 2px; }
+  .ms td { padding: 4px 6px; } .ms tr.cut td { color: #C73A37; } .ms tr.sum td { font-weight: 700; border-top: 1px solid #E0E4DE; }
   .st { display:inline-block; padding:2px 8px; border-radius: 6px; font-weight: 700; font-size: 11px; }
 `;
 const wrap = (body: string, footerText: string) => `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}</style></head><body>${body}<footer>${esc(footerText)}<br/>${esc(CREDIT)}</footer></body></html>`;
@@ -47,15 +50,32 @@ const party = (c: Customer | null, site: Site | null) => `
   <div class="two"><div><div class="lbl">Bill to</div><b>${esc(c?.name || 'Walk-in customer')}</b><div class="muted">${esc([c?.phone, c?.address].filter(Boolean).join(' · '))}</div></div>
   ${site ? `<div><div class="lbl">Site</div><b>${esc(site.name)}</b><div class="muted">${esc([site.workType, site.areaSqft ? `${Fmt.qty(site.areaSqft)} sq ft` : '', site.address].filter(Boolean).join(' · '))}</div></div>` : '<div></div>'}</div>`;
 
+/** "Measurement sheet": the saved calculation of every line that has one (rooms, deductions, wastage, pieces, boxes). */
+export function measurementHtml(items: { name: string; calcJson: string }[]): string {
+  const blocks = items.map((it) => {
+    const st = parseCalc(it.calcJson); if (!st) return '';
+    const v = calcView(st); if (!v.zones.some((z) => z.rows.length)) return '';
+    const zones = v.zones.filter((z) => z.rows.length).map((z) => `
+      ${v.zones.length > 1 || z.tile ? `<div class="zn">${esc(v.zones.length > 1 ? z.name : '')}${v.zones.length > 1 && z.tile ? ' · ' : ''}${z.tile ? `Tile ${esc(z.tile)}` : ''}</div>` : ''}
+      <table>${z.rows.map((r) => `<tr class="${r.cut ? 'cut' : ''}"><td>${esc(r.label)}</td><td class="muted">${esc(r.dims)}</td><td class="n">${r.cut ? '− ' : ''}${esc(Fmt.qty(r.area))} ${esc(v.unit)}</td></tr>`).join('')}
+      <tr class="sum"><td colspan="2">Net area</td><td class="n">${esc(Fmt.qty(z.net))} ${esc(v.unit)}</td></tr>
+      <tr><td colspan="2">Wastage (${esc(Fmt.qty(z.wastePct))}%)</td><td class="n">+ ${esc(Fmt.qty(z.wastage))} ${esc(v.unit)}</td></tr>
+      <tr class="sum"><td colspan="2">Order quantity</td><td class="n">${esc(Fmt.qty(z.total))} ${esc(v.unit)}</td></tr>
+      ${z.pieces ? `<tr><td colspan="2">Tiles</td><td class="n">${z.pieces} pcs</td></tr>` : ''}${z.boxes ? `<tr><td colspan="2">Boxes</td><td class="n">${z.boxes}</td></tr>` : ''}</table>`).join('');
+    return `<div class="ms"><h3>${esc(it.name)}</h3>${zones}</div>`;
+  }).join('');
+  return blocks ? `<div class="lbl" style="margin-top:18px">Measurement sheet</div>${blocks}` : '';
+}
+
 export function invoiceHtml(b: BillRow, items: BillItem[], payments: Payment[], c: Customer | null, site: Site | null, s: Biz): string {
   const due = b.total - b.paid;
   const extra = `<tr><td class="muted">Paid</td><td class="n">${Fmt.money(b.paid)}</td></tr>${due > 0 ? `<tr class="due"><td>Balance due</td><td class="n">${Fmt.money(due)}</td></tr>` : '<tr><td colspan="2" class="r"><span class="st" style="background:#DCF7EC;color:#046C4E">PAID IN FULL</span></td></tr>'}`;
   const pay = payments.length ? `<div class="lbl" style="margin-top:18px">Payments received</div><table>${payments.map((p) => `<tr><td>${esc(Fmt.date(p.date, true))}</td><td>${esc(p.method)}</td><td class="n">${Fmt.money(p.amount)}</td></tr>`).join('')}</table>` : '';
-  return wrap(`${header(s, 'Invoice', b.number, Fmt.date(b.date))}${party(c, site)}${b.dueDate ? `<div class="muted" style="margin-bottom:8px">Due date: <b>${esc(Fmt.date(b.dueDate))}</b></div>` : ''}${linesTable(items)}${totals(b, extra)}${pay}${b.notes ? `<div class="note">${esc(b.notes)}</div>` : ''}`, s.invoiceFooter);
+  return wrap(`${header(s, 'Invoice', b.number, Fmt.date(b.date))}${party(c, site)}${b.dueDate ? `<div class="muted" style="margin-bottom:8px">Due date: <b>${esc(Fmt.date(b.dueDate))}</b></div>` : ''}${linesTable(items)}${totals(b, extra)}${b.showCalc ? measurementHtml(items) : ''}${pay}${b.notes ? `<div class="note">${esc(b.notes)}</div>` : ''}`, s.invoiceFooter);
 }
 
 export function quotationHtml(q: QuoteRow, items: QuoteItem[], c: Customer | null, site: Site | null, s: Biz): string {
-  return wrap(`${header(s, 'Quotation', q.number, Fmt.date(q.date))}${party(c, site)}${q.validUntil ? `<div class="muted" style="margin-bottom:8px">Valid until: <b>${esc(Fmt.date(q.validUntil))}</b></div>` : ''}${linesTable(items)}${totals(q)}${q.notes ? `<div class="note">${esc(q.notes)}</div>` : ''}`, s.invoiceFooter);
+  return wrap(`${header(s, 'Quotation', q.number, Fmt.date(q.date))}${party(c, site)}${q.validUntil ? `<div class="muted" style="margin-bottom:8px">Valid until: <b>${esc(Fmt.date(q.validUntil))}</b></div>` : ''}${linesTable(items)}${totals(q)}${q.showCalc ? measurementHtml(items) : ''}${q.notes ? `<div class="note">${esc(q.notes)}</div>` : ''}`, s.invoiceFooter);
 }
 
 /** Account statement for a customer or supplier. `entries` oldest → newest; debit = billed/purchased, credit = paid. */
@@ -72,9 +92,14 @@ export async function sharePdf(html: string, fileName: string) {
   if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: fileName, UTI: 'com.adobe.pdf' });
 }
 
+/** Indented calculation lines under an item in share texts. */
+export function itemCalcLines(json: string): string[] {
+  const st = parseCalc(json); return st ? calcShort(calcView(st)).map((l) => `   ${l}`) : [];
+}
+
 /** Short WhatsApp / SMS text for a bill. */
 export function billText(b: BillRow, items: BillItem[], s: Biz): string {
-  const lines = items.map((i) => `• ${i.name} — ${Fmt.qty(i.qty)} ${UNIT_LABEL[i.unit] || i.unit} × ${Fmt.money(i.price)}`);
+  const lines = items.flatMap((i) => [`• ${i.name} — ${Fmt.qty(i.qty)} ${UNIT_LABEL[i.unit] || i.unit} × ${Fmt.money(i.price)}`, ...(b.showCalc ? itemCalcLines(i.calcJson) : [])]);
   const due = b.total - b.paid;
   return [`*${s.businessName}*`, `Invoice ${b.number} · ${Fmt.date(b.date, true)}`, '', ...lines, '', `Total: ${Fmt.money(b.total)}`, `Paid: ${Fmt.money(b.paid)}`, due > 0 ? `*Balance due: ${Fmt.money(due)}*` : 'Paid in full ✔', '', s.invoiceFooter].join('\n');
 }

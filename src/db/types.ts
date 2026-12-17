@@ -49,19 +49,19 @@ export interface Product {
 
 export interface Bill {
   id: number; number: string; customerId: number | null; siteId: number | null; date: number; dueDate: string; subtotal: number; discount: number;
-  taxRate: number; tax: number; total: number; paid: number; status: BillStatus; notes: string; createdAt: number;
+  taxRate: number; tax: number; total: number; paid: number; status: BillStatus; notes: string; showCalc: boolean; createdAt: number;
 }
-export interface BillItem { id: number; billId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number }
+export interface BillItem { id: number; billId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number; calcJson: string }
 export interface Payment { id: number; billId: number | null; customerId: number | null; amount: number; method: PayMethod; date: number; note: string; createdAt: number }
 
 export interface Quotation {
   id: number; number: string; customerId: number | null; siteId: number | null; date: number; validUntil: string; subtotal: number; discount: number;
-  taxRate: number; tax: number; total: number; status: QuoteStatus; notes: string; billId: number | null; createdAt: number;
+  taxRate: number; tax: number; total: number; status: QuoteStatus; notes: string; billId: number | null; showCalc: boolean; createdAt: number;
 }
-export interface QuoteItem { id: number; quotationId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number }
+export interface QuoteItem { id: number; quotationId: number; productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; total: number; calcJson: string }
 
 /** Editable line used by the bill / quotation editor and repo create functions. */
-export interface LineInput { productId: number | null; name: string; unit: string; qty: number; price: number; cost: number }
+export interface LineInput { productId: number | null; name: string; unit: string; qty: number; price: number; cost: number; /** saved calculator state (JSON) behind this line, '' if none */ calc?: string }
 
 export interface Supplier { id: number; name: string; phone: string; city: string; address: string; notes: string; createdAt: number }
 export interface SupplierWithBalance extends Supplier { purchased: number; paid: number; balance: number }
@@ -81,11 +81,11 @@ export interface StockLog { id: number; productId: number; change: number; reaso
 export interface Settings {
   businessName: string; ownerName: string; phone: string; address: string; currency: string; countryCode: string;
   theme: 'light' | 'dark' | 'system'; haptics: boolean; notifyEnabled: boolean; reminderHour: number; onboarded: boolean; lastBackupAt: number;
-  defaultTaxRate: number; defaultDueDays: number; wastagePct: number; invoiceFooter: string; billSeq: number; quoteSeq: number;
+  defaultTaxRate: number; defaultDueDays: number; wastagePct: number; showCalcDefault: boolean; invoiceFooter: string; billSeq: number; quoteSeq: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   businessName: 'My Stone Business', ownerName: '', phone: '', address: '', currency: 'Rs', countryCode: '92',
   theme: 'system', haptics: true, notifyEnabled: false, reminderHour: 9, onboarded: false, lastBackupAt: 0,
-  defaultTaxRate: 0, defaultDueDays: 15, wastagePct: 10, invoiceFooter: 'Thank you for your business.', billSeq: 0, quoteSeq: 0,
+  defaultTaxRate: 0, defaultDueDays: 15, wastagePct: 10, showCalcDefault: false, invoiceFooter: 'Thank you for your business.', billSeq: 0, quoteSeq: 0,
 };

@@ -68,3 +68,20 @@ assert.equal(n.unit, 'ft'); assert.equal(n.out, 'sqm'); assert.equal(n.zones[0].
 assert.deepEqual(normalizeState(JSON.parse(JSON.stringify(st))), st, 'state survives JSON round trip');
 
 console.log('tilecalc tests passed');
+
+// ---- saved-calculation view ----
+import { calcShort, calcView, parseCalc } from '../src/lib/tileCalc';
+{
+  const s = createState(10);
+  s.zones[0] = { ...s.zones[0], name: 'Lounge', tileL: '24', tileW: '24', waste: '10', perBox: '4', areas: [row('10', '12'), row('8', '9', 'tri')], cuts: [row('3', '7')] };
+  const v = calcView(s);
+  assert.equal(v.unit, 'sq ft'); assert.equal(v.zones[0].rows.length, 3); assert.equal(v.zones[0].rows[2].cut, true);
+  assert.equal(v.zones[0].rows[0].dims, '10 × 12 ft'); assert.equal(v.zones[0].rows[1].dims, '½ × 8 × 9 ft');
+  assert.equal(v.zones[0].net, 135); // 120 + 36 - 21
+  close(v.total, 148.5); assert.equal(v.zones[0].tile, '24×24 in'); assert.ok(v.pieces > 0);
+  const short = calcShort(v); assert.equal(short.length, 1); assert.match(short[0], /10 × 12 ft \+ ½ × 8 × 9 ft − 3 × 7 ft · 10% wastage = 148.5 sq ft/);
+  assert.equal(calcView({ ...s, out: 'sqm' }).unit, 'sq m');
+  assert.equal(calcView(createState(10)).zones[0].rows.length, 0, 'blank rows are not listed');
+  assert.equal(parseCalc(''), null); assert.equal(parseCalc('{oops'), null); assert.equal(parseCalc(JSON.stringify(s))!.zones[0].name, 'Lounge');
+}
+console.log('tilecalc view tests passed');

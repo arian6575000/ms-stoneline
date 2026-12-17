@@ -7,10 +7,10 @@ import { useApp } from '../../ctx/AppContext';
 import { useTheme } from '../../ctx/ThemeContext';
 import { computeTotals, Repo } from '../../db/repo';
 import { LineInput, PAY_METHODS, PayMethod, Product, UNIT_LABEL } from '../../db/types';
-import { Badge, Button, Card, Chip, Field, Header, IconButton, Screen, SectionHeader, T } from '../../ui/kit';
+import { Badge, Button, Card, Chip, Field, Header, IconButton, Screen, SectionHeader, T, ToggleRow } from '../../ui/kit';
 import { CustomerPicker, ProductSheet, SitePicker } from '../../ui/pickers';
 import { CalculatorSheet } from '../../ui/CalculatorSheet';
-import type { CalcState } from '../../lib/tileCalc';
+import { CalcState, parseCalc } from '../../lib/tileCalc';
 import { METHOD_LABEL } from '../../ui/meta';
 import { addDays } from '../../lib/dates';
 import { Fmt } from '../../lib/format';
@@ -38,6 +38,7 @@ export default function DocEdit() {
   const [days, setDays] = useState<number>(isQuote ? 15 : settings.defaultDueDays);
   const [paid, setPaid] = useState(''); const [method, setMethod] = useState<PayMethod>('cash'); const [notes, setNotes] = useState('');
   const [pick, setPick] = useState(false); const [calcFor, setCalcFor] = useState<number | null>(null);
+  const [showCalc, setShowCalc] = useState(settings.showCalcDefault);
   const [calcs, setCalcs] = useState<Record<number, CalcState>>({}); // saved calculation per line key, so each line reopens its own
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
 
@@ -46,8 +47,10 @@ export default function DocEdit() {
       if (!editing) return;
       const [q, items] = await Promise.all([Repo.getQuotation(editing), Repo.getQuoteItems(editing)]);
       if (!q) return;
-      setCustomerId(q.customerId); setSiteId(q.siteId); setDiscount(q.discount ? String(q.discount) : ''); setTaxRate(q.taxRate ? String(q.taxRate) : ''); setNotes(q.notes);
-      setLines(items.map((i) => ({ key: seq++, productId: i.productId, name: i.name, unit: i.unit, qty: i.qty, price: i.price, cost: i.cost, stock: null, isMaterial: false })));
+      setCustomerId(q.customerId); setSiteId(q.siteId); setDiscount(q.discount ? String(q.discount) : ''); setTaxRate(q.taxRate ? String(q.taxRate) : ''); setNotes(q.notes); setShowCalc(q.showCalc);
+      const saved: Record<number, CalcState> = {};
+      setLines(items.map((i) => { const k = seq++; const cs = parseCalc(i.calcJson, settings.wastagePct); if (cs) saved[k] = cs; return { key: k, productId: i.productId, name: i.name, unit: i.unit, qty: i.qty, price: i.price, cost: i.cost, stock: null, isMaterial: false }; }));
+      setCalcs(saved);
     })();
   }, [editing]);
 
@@ -63,6 +66,9 @@ export default function DocEdit() {
   const setLine = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const totals = useMemo(() => computeTotals(lines, num(discount), num(taxRate)), [lines, discount, taxRate]);
   const paidNum = Math.min(num(paid), totals.total);
+  const hasCalc = lines.some((l) => !!calcs[l.key]);
+  /** Lines as saved: each carries its own calculation (JSON) when it has one. */
+  const payload = () => lines.map((l) => ({ ...l, calc: calcs[l.key] ? JSON.stringify(calcs[l.key]) : '' }));
 
   const save = async () => {
     if (!lines.some((l) => l.qty > 0 && l.name.trim())) { setErr('Add at least one item'); return; }
@@ -70,13 +76,13 @@ export default function DocEdit() {
     try {
       const date = addDays(days);
       if (isQuote) {
-        const body = { customerId, siteId, validUntil: date, discount: num(discount), taxRate: num(taxRate), notes: notes.trim() };
-        const id = editing ?? await Repo.createQuotation(body, lines);
-        if (editing) await Repo.updateQuotation(editing, body, lines);
+        const body = { customerId, siteId, validUntil: date, discount: num(discount), taxRate: num(taxRate), notes: notes.trim(), showCalc: showCalc && hasCalc };
+        const id = editing ?? await Repo.createQuotation(body, payload());
+        if (editing) await Repo.updateQuotation(editing, body, payload());
         bump(); toast(editing ? 'Quotation updated' : 'Quotation saved', 'success');
         router.replace({ pathname: '/quotation/[id]', params: { id: String(id) } });
       } else {
-        const id = await Repo.createBill({ customerId, siteId, dueDate: days > 0 ? date : '', discount: num(discount), taxRate: num(taxRate), notes: notes.trim(), paidNow: paidNum, method }, lines);
+        const id = await Repo.createBill({ customerId, siteId, dueDate: days > 0 ? date : '', discount: num(discount), taxRate: num(taxRate), notes: notes.trim(), paidNow: paidNum, method, showCalc: showCalc && hasCalc }, payload());
         bump(); toast('Bill saved', 'success');
         router.replace({ pathname: '/bill/[id]', params: { id: String(id) } });
       }
@@ -125,6 +131,7 @@ export default function DocEdit() {
         <Button variant="soft" icon="add" label="Add item" onPress={() => setPick(true)} block style={{ marginTop: space.md }} />
 
         <SectionHeader title="Charges" />
+        {hasCalc ? <Card pad="md" style={{ marginBottom: space.lg }}><ToggleRow label="Show calculation on invoice" hint={showCalc ? 'Rooms, deductions and wastage are printed under the items' : 'Off: only the quantity is shown. The calculation stays saved.'} value={showCalc} onChange={setShowCalc} /></Card> : null}
         <View style={{ flexDirection: 'row', gap: space.md }}>
           <Field style={{ flex: 1 }} label="Discount" value={discount} onChangeText={setDiscount} keyboardType="decimal-pad" placeholder="0" icon="pricetag-outline" />
           <Field style={{ flex: 1 }} label="Tax %" value={taxRate} onChangeText={setTaxRate} keyboardType="decimal-pad" placeholder="0" icon="receipt-outline" />

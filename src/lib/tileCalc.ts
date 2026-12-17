@@ -134,3 +134,43 @@ export function calcNote(r: CalcResult, s: CalcState): string {
   if (r.zones.length === 1) return `${r.totalOut} ${unit} incl. ${r.zones[0].wastePct}% wastage`;
   return `${r.zones.length} zones · ${r.totalOut} ${unit} incl. wastage`;
 }
+
+// ---------- read-only view of a saved calculation (invoice PDF, bill detail, WhatsApp text, PNG card) ----------
+export interface CalcViewRow { label: string; dims: string; area: number; cut: boolean }
+export interface CalcViewZone { name: string; tile: string; rows: CalcViewRow[]; net: number; wastePct: number; wastage: number; total: number; pieces: number; boxes: number; amount: number }
+export interface CalcView { unit: string; zones: CalcViewZone[]; total: number; pieces: number; boxes: number; amount: number }
+
+const dimsOf = (r: CalcRow, u: LenUnit) => {
+  const lu = LEN_UNIT_LABEL[u]; const a = r.a.trim() || '0'; const b = r.b.trim() || '0'; const n = rowCount(r);
+  const base = r.shape === 'circle' ? `⌀ ${a} ${lu}` : r.shape === 'tri' ? `½ × ${a} × ${b} ${lu}` : `${a} × ${b} ${lu}`;
+  return n === 1 ? base : `${base} × ${n}`;
+};
+
+/** Parse stored calc JSON ('' or broken → null). */
+export function parseCalc(json: string | null | undefined, wastePct = 10): CalcState | null {
+  if (!json) return null;
+  try { return normalizeState(JSON.parse(json), wastePct); } catch { return null; }
+}
+
+export function calcView(s: CalcState): CalcView {
+  const res = computeCalc(s); const div = s.out === 'sqm' ? SQFT_PER_SQM : 1;
+  const zones = s.zones.map((z, zi): CalcViewZone => {
+    const zr = res.zones[zi];
+    const rows: CalcViewRow[] = [];
+    z.areas.forEach((r, i) => { const area = r2(rowAreaSqft(r, s.unit) / div); if (area > 0) rows.push({ label: r.label.trim() || `Area ${i + 1}`, dims: dimsOf(r, s.unit), area, cut: false }); });
+    z.cuts.forEach((r, i) => { const area = r2(rowAreaSqft(r, s.unit) / div); if (area > 0) rows.push({ label: r.label.trim() || `Cut ${i + 1}`, dims: dimsOf(r, s.unit), area, cut: true }); });
+    const tile = numOf(z.tileL) > 0 && numOf(z.tileW) > 0 ? `${z.tileL.trim()}×${z.tileW.trim()} ${z.tileUnit}` : '';
+    return { name: z.name.trim() || `Zone ${zi + 1}`, tile, rows, net: r2(zr.net / div), wastePct: zr.wastePct, wastage: r2(zr.wastage / div), total: r2(zr.total / div), pieces: zr.pieces, boxes: zr.boxes, amount: zr.amount };
+  });
+  return { unit: s.out === 'sqm' ? 'sq m' : 'sq ft', zones, total: res.totalOut, pieces: res.pieces, boxes: res.boxes, amount: res.amount };
+}
+
+/** Compact one-liner per zone for WhatsApp / text shares. */
+export function calcShort(v: CalcView): string[] {
+  return v.zones.filter((z) => z.rows.length).map((z) => {
+    const adds = z.rows.filter((r) => !r.cut).map((r) => r.dims).join(' + ');
+    const cuts = z.rows.filter((r) => r.cut).map((r) => r.dims).join(', ');
+    const head = v.zones.length > 1 ? `${z.name}: ` : '';
+    return `${head}${adds}${cuts ? ` − ${cuts}` : ''} · ${z.wastePct}% wastage = ${z.total} ${v.unit}${z.pieces ? ` · ${z.pieces} pcs` : ''}${z.boxes ? ` · ${z.boxes} boxes` : ''}`;
+  });
+}
