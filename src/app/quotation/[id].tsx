@@ -64,7 +64,7 @@ export default function QuotationDetail() {
             </Card>
             <SectionHeader title="Items" />
             <Card pad="md" style={{ gap: space.md }}>
-              {data.items.map((i) => <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}><View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} /></View><T v="bodyStrong">{Fmt.money(i.total)}</T></View>)}
+              {data.items.map((i) => <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}><View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} name={i.name} sub={`${q.number} · ${data.customer?.name ?? 'No customer'}`} /></View><T v="bodyStrong">{Fmt.money(i.total)}</T></View>)}
               <View style={{ height: 1, backgroundColor: c.border }} />
               {q.discount ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T v="body" color={c.textMuted}>Discount</T><T v="body">− {Fmt.money(q.discount)}</T></View> : null}
               {q.tax ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T v="body" color={c.textMuted}>Tax ({Fmt.qty(q.taxRate)}%)</T><T v="body">{Fmt.money(q.tax)}</T></View> : null}
