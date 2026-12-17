@@ -15,6 +15,7 @@ import {
 } from '../lib/tileCalc';
 import { Button, Card, Chip, IconButton, IconName, Pressy, T } from './kit';
 import { Sheet } from './Sheet';
+import { CalcCardSheet } from './CalcCardSheet';
 
 export interface CalcApply { qty: number; sqft: number; sqm: number; pieces: number; boxes: number; note: string; state: CalcState }
 
@@ -62,6 +63,7 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
   const [undo, setUndo] = useState<{ sec: Sec; i: number; row: CalcRow; zi: number } | null>(null);
   const refs = useRef<Record<string, Focusable | null>>({});
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -145,12 +147,16 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
         <T v="heading">{Fmt.qty(res.totalOut)} {outLabel}</T>
         <T v="caption" color={c.textMuted}>{summary || 'Set tile size for pieces & boxes'}</T>
       </View>
-      {onApply ? <Button block icon="checkmark" label={`${applyLabel} (${Fmt.qty(qty)} ${unitLabel})`} disabled={qty <= 0} onPress={() => { onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); }} /> : null}
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        <Button variant={onApply ? 'soft' : 'primary'} icon="image" label="Share image" disabled={res.total <= 0} onPress={() => setCardOpen(true)} style={{ flex: onApply ? 1 : 1 }} />
+        {onApply ? <Button icon="checkmark" label={`${applyLabel} (${Fmt.qty(qty)} ${unitLabel})`} disabled={qty <= 0} onPress={() => { onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); }} style={{ flex: 2 }} /> : null}
+      </View>
       {onApply && qty <= 0 && res.total > 0 ? <T v="caption" color={c.warning}>This line is in {unitLabel}: set the tile size{unit === 'box' ? ' and box size' : ''} to get a quantity.</T> : null}
     </View>
   );
 
   return (
+    <>
     <Sheet visible={visible} onClose={onClose} title="Tile & marble calculator" tall footer={footer}>
       <Caption>Measure in</Caption>
       <View style={wrapRow}>{LEN_UNITS.map((u) => <Chip key={u} label={LEN_UNIT_LABEL[u]} selected={st.unit === u} onPress={() => patchState({ unit: u })} />)}</View>
@@ -224,6 +230,8 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
         {res.amount > 0 ? <Line k="Estimated amount" v={Fmt.money(res.amount)} strong /> : null}
       </Card>
     </Sheet>
+    <CalcCardSheet visible={cardOpen} onClose={() => setCardOpen(false)} state={st} meta={{ title: 'Tile & marble calculation' }} />
+    </>
   );
 }
 
