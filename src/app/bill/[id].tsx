@@ -68,7 +68,7 @@ export default function BillDetail() {
             <Card pad="md" style={{ gap: space.md }}>
               {data.items.map((i) => (
                 <View key={i.id} style={{ flexDirection: 'row', gap: space.md }}>
-                  <View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} /></View>
+                  <View style={{ flex: 1 }}><T v="bodyStrong">{i.name}</T><T v="caption" color={c.textMuted}>{Fmt.qty(i.qty)} {UNIT_LABEL[i.unit] || i.unit} × {Fmt.money(i.price)}</T><CalcDetail json={i.calcJson} name={i.name} sub={`${b.number} · ${data.customer?.name ?? 'Walk-in customer'}`} /></View>
                   <T v="bodyStrong">{Fmt.money(i.total)}</T>
                 </View>
               ))}
