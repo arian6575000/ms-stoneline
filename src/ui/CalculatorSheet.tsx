@@ -1,8 +1,10 @@
-// Tile / marble calculator: zones (own tile size, wastage, box, rate), area + deduction rows (rect / triangle / circle × count),
-// mixed units, live summary, auto-filled new rows, next-field typing. Engine lives in lib/tileCalc.ts.
+// Tile / marble calculator, full screen. One list of rows (name · length · width · area) typed on a built-in number pad;
+// a new row starts with the values above it. Tile size, wastage, unit, box, rate and zones live behind ONE settings strip.
+// Engine: lib/tileCalc.ts. Props are unchanged from the old bottom sheet, so callers did not need to change.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { Modal, ScrollView, StatusBar, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../ctx/ThemeContext';
 import { useApp } from '../ctx/AppContext';
 import { UNIT_LABEL } from '../db/types';
@@ -11,43 +13,38 @@ import { haptic } from '../lib/haptics';
 import { fontFamily, radius, space } from '../lib/theme';
 import {
   BoxUnit, CalcRow, CalcState, CalcZone, calcNote, computeCalc, createState, LEN_UNIT_LABEL, LenUnit, newRow, newZone, normalizeState, qtyForUnit,
-  ROOM_PRESETS, rowAreaSqft, rowInvalid, SHAPE_LABEL, Shape, SQFT_PER_SQM, TILE_PRESETS, TileUnit,
+  rowAreaSqft, rowInvalid, SQFT_PER_SQM, TILE_PRESETS, TileUnit,
 } from '../lib/tileCalc';
-import { Button, Card, Chip, IconButton, IconName, Pressy, T } from './kit';
-import { Sheet } from './Sheet';
+import { Button, Chip, IconButton, Pressy, T } from './kit';
+import { ActionMenu, Sheet } from './Sheet';
 import { CalcCardSheet } from './CalcCardSheet';
 
 export interface CalcApply { qty: number; sqft: number; sqm: number; pieces: number; boxes: number; note: string; state: CalcState }
 
 type Sec = 'areas' | 'cuts';
-type Focusable = { focus: () => void };
-const SHAPES: Shape[] = ['rect', 'tri', 'circle'];
-const SHAPE_ICON: Record<Shape, IconName> = { rect: 'square-outline', tri: 'triangle-outline', circle: 'ellipse-outline' };
+type Field = 'a' | 'b';
+interface Item { sec: Sec; i: number; r: CalcRow }
+interface Active { sec: Sec; i: number; f: Field }
 const LEN_UNITS: LenUnit[] = ['ft', 'ftin', 'in', 'm', 'cm', 'mm'];
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Standalone calculator (no bill attached) keeps its last state while the app is open. */
 let standaloneDraft: CalcState | null = null;
 
-function Cell({ value, onChangeText, placeholder, invalid, flex = 1, inputRef, onSubmit, last, keyboard = 'decimal-pad', label }: {
-  value: string; onChangeText: (v: string) => void; placeholder?: string; invalid?: boolean; flex?: number; inputRef?: (r: Focusable | null) => void;
-  onSubmit?: () => void; last?: boolean; keyboard?: 'decimal-pad' | 'default' | 'number-pad'; label?: string;
-}) {
+function Seg<K extends string>({ value, options, onChange }: { value: K; options: { v: K; label: string }[]; onChange: (v: K) => void }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>{options.map((o) => <Chip key={o.v} label={o.label} selected={value === o.v} onPress={() => onChange(o.v)} />)}</View>;
+}
+function Label({ children }: { children: React.ReactNode }) {
   const { c } = useTheme();
-  const [focus, setFocus] = useState(false);
+  return <T v="label" color={c.textMuted} style={{ marginTop: space.lg, marginBottom: 6 }}>{children}</T>;
+}
+function Box({ value, onChangeText, placeholder, label, keyboard = 'decimal-pad', flex = 1 }: { value: string; onChangeText: (v: string) => void; placeholder?: string; label: string; keyboard?: 'decimal-pad' | 'default' | 'number-pad'; flex?: number }) {
+  const { c } = useTheme();
   return (
-    <TextInput ref={inputRef} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={c.textFaint} selectionColor={c.primary}
-      keyboardType={keyboard} returnKeyType={last ? 'done' : 'next'} submitBehavior="submit" selectTextOnFocus onSubmitEditing={onSubmit}
-      onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} accessibilityLabel={label ?? placeholder}
-      style={{ flex, minHeight: 46, minWidth: flex === 0 ? 90 : 0, borderRadius: radius.md, backgroundColor: c.surface, borderWidth: focus ? 2 : 1, borderColor: invalid ? c.danger : focus ? c.primary : c.border, paddingHorizontal: 10, fontFamily: fontFamily.regular, fontSize: 16, color: c.text }} />
+    <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={c.textFaint} keyboardType={keyboard} selectTextOnFocus accessibilityLabel={label}
+      style={{ flex, minWidth: flex === 0 ? 90 : 0, minHeight: 48, borderRadius: radius.md, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, fontFamily: fontFamily.regular, fontSize: 16, color: c.text }} />
   );
 }
-
-function Caption({ children }: { children: React.ReactNode }) {
-  const { c } = useTheme();
-  return <T v="label" color={c.textMuted} style={{ marginBottom: 6, marginTop: space.sm }}>{children}</T>;
-}
-const wrapRow = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: space.sm };
-const r2 = (n: number) => Math.round(n * 100) / 100;
 
 export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use this area', unit = 'sqft', initial }: {
   visible: boolean; onClose: () => void; onApply?: (r: CalcApply) => void; applyLabel?: string;
@@ -58,184 +55,239 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
 }) {
   const { c } = useTheme();
   const { settings } = useApp();
+  const insets = useSafeAreaInsets();
   const [st, setSt] = useState<CalcState>(() => createState(settings.wastagePct));
   const [zi, setZi] = useState(0);
-  const [undo, setUndo] = useState<{ sec: Sec; i: number; row: CalcRow; zi: number } | null>(null);
-  const refs = useRef<Record<string, Focusable | null>>({});
-  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [active, setActive] = useState<Active | null>(null);
+  const fresh = useRef(false); // next key replaces the field's value (like select-all)
+  const [more, setMore] = useState(false);
+  const [menu, setMenu] = useState<Item | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
-    setSt(initial ? normalizeState(initial, settings.wastagePct) : !onApply && standaloneDraft ? standaloneDraft : createState(settings.wastagePct));
-    setZi(0); setUndo(null);
+    const s = initial ? normalizeState(initial, settings.wastagePct) : !onApply && standaloneDraft ? standaloneDraft : createState(settings.wastagePct);
+    setSt(s); setZi(0); setMenu(null); setMore(false); setActive(null);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (visible && !onApply) standaloneDraft = st; }, [st, visible, onApply]);
-  useEffect(() => {
-    if (!focusKey) return;
-    const k = focusKey; setFocusKey(null);
-    setTimeout(() => refs.current[k]?.focus(), 60);
-  }, [focusKey]);
 
   const zIdx = Math.min(zi, st.zones.length - 1);
   const z = st.zones[zIdx];
   const res = useMemo(() => computeCalc(st), [st]);
+  const zr = res.zones[zIdx];
   const qty = qtyForUnit(res, unit);
   const unitLabel = UNIT_LABEL[unit] || unit;
   const outLabel = st.out === 'sqm' ? 'sq m' : 'sq ft';
   const outDiv = st.out === 'sqm' ? SQFT_PER_SQM : 1;
+  const items: Item[] = [...z.areas.map((r, i) => ({ sec: 'areas' as Sec, i, r })), ...z.cuts.map((r, i) => ({ sec: 'cuts' as Sec, i, r }))];
 
-  const patchState = (p: Partial<CalcState>) => setSt((s) => ({ ...s, ...p }));
   const patchZone = (p: Partial<CalcZone>) => setSt((s) => ({ ...s, zones: s.zones.map((x, i) => (i === zIdx ? { ...x, ...p } : x)) }));
-  const setRows = (sec: Sec, rows: CalcRow[]) => patchZone({ [sec]: rows } as Partial<CalcZone>);
-  const patchRow = (sec: Sec, i: number, p: Partial<CalcRow>) => setRows(sec, z[sec].map((r, j) => (j === i ? { ...r, ...p } : r)));
-  const key = (sec: Sec, i: number, f: 'a' | 'b' | 'n') => `${zIdx}:${sec}:${i}:${f}`;
+  const patchRow = (sec: Sec, i: number, p: Partial<CalcRow>) => patchZone({ [sec]: z[sec].map((r, j) => (j === i ? { ...r, ...p } : r)) } as Partial<CalcZone>);
+  const focus = (a: Active | null) => { fresh.current = true; setActive(a); };
 
-  /** New rows start with the values of the row above (or of `from`), so only what differs has to be typed. */
-  const addRow = (sec: Sec, from?: CalcRow, label?: string) => {
-    const rows = z[sec]; const prev = from ?? rows[rows.length - 1];
-    const row = { ...newRow(prev, rows.length + 1, sec === 'areas' ? 'Area' : 'Cut'), ...(label ? { label } : {}) };
-    setRows(sec, [...rows, row]); setFocusKey(key(sec, rows.length, 'a')); haptic.tap();
+  /** New row = copy of the last area row (values stay, only the name changes), so only what differs is typed. */
+  const addRow = () => {
+    const prev = z.areas[z.areas.length - 1];
+    patchZone({ areas: [...z.areas, newRow(prev, z.areas.length + 1, 'Area')] });
+    focus({ sec: 'areas', i: z.areas.length, f: 'a' }); haptic.tap();
   };
-  const removeRow = (sec: Sec, i: number) => { setUndo({ sec, i, row: z[sec][i], zi: zIdx }); setRows(sec, z[sec].filter((_, j) => j !== i)); haptic.tap(); };
-  const restore = () => {
-    if (!undo) return;
-    setSt((s) => ({ ...s, zones: s.zones.map((x, k) => { if (k !== undo.zi) return x; const rows = [...x[undo.sec]]; rows.splice(Math.min(undo.i, rows.length), 0, undo.row); return { ...x, [undo.sec]: rows }; }) }));
-    setUndo(null);
+  const copyRow = (it: Item) => {
+    const row = { ...it.r, label: `${it.r.label || (it.sec === 'areas' ? 'Area' : 'Cut')} copy` };
+    patchZone({ [it.sec]: [...z[it.sec], row] } as Partial<CalcZone>); setMenu(null);
   };
-  const cycleShape = (sec: Sec, i: number) => { patchRow(sec, i, { shape: SHAPES[(SHAPES.indexOf(z[sec][i].shape) + 1) % SHAPES.length] }); haptic.tap(); };
-  const addZone = () => { setSt((s) => ({ ...s, zones: [...s.zones, newZone(s.zones[s.zones.length - 1], s.zones.length + 1, settings.wastagePct)] })); setZi(st.zones.length); setUndo(null); haptic.tap(); };
-  const removeZone = () => { if (st.zones.length < 2) return; setSt((s) => ({ ...s, zones: s.zones.filter((_, i) => i !== zIdx) })); setZi(Math.max(0, zIdx - 1)); setUndo(null); };
-  const setTile = (l: string, w: string, u: TileUnit) => patchZone({ tileL: l, tileW: w, tileUnit: u });
+  const removeRow = (it: Item) => {
+    if (it.sec === 'areas' && z.areas.length < 2) patchZone({ areas: [newRow()] });
+    else patchZone({ [it.sec]: z[it.sec].filter((_, j) => j !== it.i) } as Partial<CalcZone>);
+    setActive(null); setMenu(null);
+  };
+  /** Add ⇄ subtract (door, column…): the row moves between the area list and the deduction list. */
+  const flip = (it: Item) => {
+    const to: Sec = it.sec === 'areas' ? 'cuts' : 'areas';
+    if (it.sec === 'areas' && z.areas.length < 2) patchZone({ areas: [newRow()], cuts: [...z.cuts, it.r] });
+    else patchZone({ [it.sec]: z[it.sec].filter((_, j) => j !== it.i), [to]: [...z[to], it.r] } as Partial<CalcZone>);
+    setMenu(null); setActive(null); haptic.tap();
+  };
 
-  /** Typing flow: A → B → next row's A; the last row's last field adds a new row filled with the values above. */
-  const next = (sec: Sec, i: number, f: 'a' | 'b') => {
-    if (f === 'a' && z[sec][i].shape !== 'circle') { setFocusKey(key(sec, i, 'b')); return; }
-    if (i + 1 < z[sec].length) setFocusKey(key(sec, i + 1, 'a')); else addRow(sec);
+  const type = (key: string) => {
+    if (!active) return;
+    const cur = z[active.sec][active.i]?.[active.f] ?? '';
+    const base = fresh.current ? '' : cur; fresh.current = false;
+    let nv = base;
+    if (key === 'back') nv = base.slice(0, -1);
+    else if (key === '.') nv = base.includes('.') ? base : `${base || '0'}.`;
+    else nv = base.length < 8 ? base + key : base;
+    patchRow(active.sec, active.i, { [active.f]: nv });
   };
+  const next = () => {
+    if (!active) return;
+    const row = z[active.sec][active.i];
+    if (active.f === 'a' && row.shape !== 'circle') { focus({ ...active, f: 'b' }); return; }
+    const k = items.findIndex((x) => x.sec === active.sec && x.i === active.i);
+    const n = items[k + 1];
+    if (n) focus({ sec: n.sec, i: n.i, f: 'a' }); else addRow();
+  };
+  const flipActive = () => { const it = items.find((x) => active && x.sec === active.sec && x.i === active.i); if (it) flip(it); };
 
-  const renderRows = (sec: Sec) => z[sec].map((r, i) => {
-    const bad = rowInvalid(r, st.unit); const area = r2(rowAreaSqft(r, st.unit) / outDiv); const lu = LEN_UNIT_LABEL[st.unit];
+  const field = (it: Item, f: Field, prev?: Item) => {
+    const on = active?.sec === it.sec && active.i === it.i && active.f === f;
+    const v = it.r[f]; const same = !!v && !!prev && prev.r[f] === v && !on;
+    const bad = rowInvalid(it.r, st.unit) && !!v;
+    const off = f === 'b' && it.r.shape === 'circle';
     return (
-      <View key={`${sec}${i}`} style={{ marginBottom: space.md, gap: space.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Pressy onPress={() => cycleShape(sec, i)} accessibilityLabel={`Shape: ${SHAPE_LABEL[r.shape]}. Tap to change`} style={{ width: 46, height: 46, borderRadius: radius.md, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name={SHAPE_ICON[r.shape]} size={22} color={c.onPrimarySoft} />
-          </Pressy>
-          <Cell keyboard="default" value={r.label} onChangeText={(v) => patchRow(sec, i, { label: v })} placeholder={sec === 'areas' ? `Area ${i + 1}` : `Cut ${i + 1}`} label="Name" onSubmit={() => setFocusKey(key(sec, i, 'a'))} />
-          <IconButton icon="copy-outline" label="Duplicate row" size={20} onPress={() => addRow(sec, r, `${r.label || (sec === 'areas' ? 'Area' : 'Cut')} copy`)} />
-          <IconButton icon="trash-outline" label="Remove row" size={20} onPress={() => removeRow(sec, i)} />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Cell value={r.a} onChangeText={(v) => patchRow(sec, i, { a: v })} placeholder={r.shape === 'circle' ? `Diameter ${lu}` : `Length ${lu}`} invalid={bad && !!r.a} inputRef={(x) => { refs.current[key(sec, i, 'a')] = x; }} onSubmit={() => next(sec, i, 'a')} last={r.shape === 'circle'} />
-          {r.shape !== 'circle' ? <Cell value={r.b} onChangeText={(v) => patchRow(sec, i, { b: v })} placeholder={r.shape === 'tri' ? `Height ${lu}` : `Width ${lu}`} invalid={bad && !!r.b} inputRef={(x) => { refs.current[key(sec, i, 'b')] = x; }} onSubmit={() => next(sec, i, 'b')} last /> : null}
-          <Cell flex={0.6} keyboard="number-pad" value={r.count} onChangeText={(v) => patchRow(sec, i, { count: v.replace(/\D/g, '') })} placeholder="× 1" label="Count" inputRef={(x) => { refs.current[key(sec, i, 'n')] = x; }} onSubmit={() => next(sec, i, 'b')} last />
-          <View style={{ minWidth: 70, alignItems: 'flex-end' }}>
-            <T v="bodyStrong" color={sec === 'cuts' && area > 0 ? c.danger : c.text}>{sec === 'cuts' && area > 0 ? '− ' : ''}{Fmt.qty(area)}</T>
-            <T v="caption" color={c.textFaint}>{outLabel}</T>
-          </View>
-        </View>
-        {bad ? <T v="caption" color={c.danger}>{st.unit === 'ftin' ? 'Use feet.inches like 10.6 (inches 0–11)' : st.unit === 'ft' ? `Use a number like 10.5 or 10'6"` : 'Enter a number'}</T> : null}
-      </View>
+      <Pressy disabled={off} onPress={() => focus({ sec: it.sec, i: it.i, f })} haptics="none" scale={1} accessibilityLabel={`${f === 'a' ? (it.r.shape === 'circle' ? 'Diameter' : 'Length') : 'Width'} ${v || 'empty'}`}
+        style={{ width: 58, height: 40, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center', backgroundColor: same ? c.primarySoft : c.surface, borderWidth: on ? 2 : 1, borderColor: bad ? c.danger : on ? c.primary : same ? c.primarySoft : c.borderStrong, opacity: off ? 0.4 : 1 }}>
+        <T v="bodyStrong" color={same ? c.onPrimarySoft : c.text}>{off ? '–' : v || (on ? '' : '0')}</T>
+      </Pressy>
     );
-  });
+  };
 
-  const summary = [res.pieces > 0 ? `${res.pieces} pcs` : '', res.boxes > 0 ? `${res.boxes} boxes` : '', res.amount > 0 ? Fmt.money(res.amount) : ''].filter(Boolean).join(' · ');
-  const footer = (
-    <View style={{ gap: space.sm }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 4 }}>
-        <T v="heading">{Fmt.qty(res.totalOut)} {outLabel}</T>
-        <T v="caption" color={c.textMuted}>{summary || 'Set tile size for pieces & boxes'}</T>
-      </View>
-      <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Button variant={onApply ? 'soft' : 'primary'} icon="image" label="Share image" disabled={res.total <= 0} onPress={() => setCardOpen(true)} style={{ flex: onApply ? 1 : 1 }} />
-        {onApply ? <Button icon="checkmark" label={`${applyLabel} (${Fmt.qty(qty)} ${unitLabel})`} disabled={qty <= 0} onPress={() => { onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); }} style={{ flex: 2 }} /> : null}
-      </View>
-      {onApply && qty <= 0 && res.total > 0 ? <T v="caption" color={c.warning}>This line is in {unitLabel}: set the tile size{unit === 'box' ? ' and box size' : ''} to get a quantity.</T> : null}
-    </View>
+  const keys = (ks: string[]) => (
+    <View style={{ flexDirection: 'row', gap: 8 }}>{ks.map((k) => <Key key={k} k={k} onPress={() => type(k)} />)}</View>
   );
 
+  const summary = [res.pieces > 0 ? `${res.pieces} tiles` : '', res.boxes > 0 ? `${res.boxes} boxes` : ''].filter(Boolean);
+  const stripText = [LEN_UNIT_LABEL[st.unit], `${z.waste || 0}% wastage`, z.tileL && z.tileW ? `Tile ${z.tileL} × ${z.tileW} ${z.tileUnit}` : 'Set tile size'].join('  ·  ');
+  const apply = () => { if (!onApply) return; onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); };
+
   return (
-    <>
-    <Sheet visible={visible} onClose={onClose} title="Tile & marble calculator" tall footer={footer}>
-      <Caption>Measure in</Caption>
-      <View style={wrapRow}>{LEN_UNITS.map((u) => <Chip key={u} label={LEN_UNIT_LABEL[u]} selected={st.unit === u} onPress={() => patchState({ unit: u })} />)}</View>
-      <Caption>Show result in</Caption>
-      <View style={wrapRow}><Chip label="sq ft" selected={st.out === 'sqft'} onPress={() => patchState({ out: 'sqft' })} /><Chip label="sq m" selected={st.out === 'sqm'} onPress={() => patchState({ out: 'sqm' })} /></View>
-
-      <Caption>Zones (each has its own tile, wastage and rate)</Caption>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}>
-        {st.zones.map((x, i) => <Chip key={i} label={x.name || `Zone ${i + 1}`} selected={i === zIdx} onPress={() => { setZi(i); setUndo(null); }} />)}
-        <Chip label="Zone" icon="add" onPress={addZone} />
-      </ScrollView>
-
-      <Card style={{ gap: space.xs, marginTop: space.sm }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Cell keyboard="default" value={z.name} onChangeText={(v) => patchZone({ name: v })} placeholder="Zone name" label="Zone name" last />
-          {st.zones.length > 1 ? <IconButton icon="trash-outline" label="Remove zone" size={20} onPress={removeZone} /> : null}
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top || StatusBar.currentHeight || 0 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', height: 56, paddingHorizontal: 4 }}>
+          <IconButton icon="arrow-back" label="Back" onPress={onClose} />
+          <View style={{ flex: 1 }}>
+            <T v="heading">Calculator</T>
+            <T v="caption" color={c.textMuted} numberOfLines={1}>Result in {outLabel}</T>
+          </View>
+          {active ? <Button size="sm" variant="ghost" label="Done" onPress={() => setActive(null)} /> : <IconButton icon="share-outline" label="Share image" onPress={() => setCardOpen(true)} />}
         </View>
 
-        <Caption>Tile size</Caption>
-        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-          <Cell value={z.tileL} onChangeText={(v) => patchZone({ tileL: v })} placeholder="Length" label="Tile length" />
-          <T v="body" color={c.textMuted}>×</T>
-          <Cell value={z.tileW} onChangeText={(v) => patchZone({ tileW: v })} placeholder="Width" label="Tile width" last />
-        </View>
-        <View style={[wrapRow, { marginTop: space.sm }]}>{(['in', 'cm', 'mm'] as TileUnit[]).map((u) => <Chip key={u} label={u} selected={z.tileUnit === u} onPress={() => patchZone({ tileUnit: u })} />)}</View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm, paddingVertical: space.sm }}>
-          {TILE_PRESETS.map((p) => <Chip key={p.label} label={p.label} selected={z.tileL === p.l && z.tileW === p.w && z.tileUnit === p.unit} onPress={() => setTile(p.l, p.w, p.unit)} />)}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg }}>
+          {st.zones.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}>
+              {st.zones.map((x, i) => <Chip key={i} label={x.name || `Zone ${i + 1}`} selected={i === zIdx} onPress={() => { setZi(i); setActive(null); }} />)}
+            </ScrollView>
+          ) : null}
+
+          <Pressy onPress={() => { setActive(null); setMore(true); }} accessibilityLabel="Open settings: unit, wastage, tile size" style={{ minHeight: 44, borderRadius: radius.md, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 }}>
+            <T v="bodyStrong" color={c.textMuted} style={{ flex: 1 }} numberOfLines={1}>{stripText}</T>
+            <Ionicons name="options-outline" size={20} color={c.primary} />
+          </Pressy>
+
+          <Pressy onPress={() => setActive(null)} haptics="none" scale={1} style={{ marginTop: space.md, backgroundColor: c.primary, borderRadius: radius.lg, padding: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ flex: 1 }}>
+              <T v="label" color={c.onPrimary}>{st.zones.length > 1 ? 'ALL ZONES · ORDER' : 'ORDER QUANTITY'}</T>
+              <T v="display" color={c.onPrimary}>{Fmt.qty(res.totalOut)} <T v="bodyStrong" color={c.onPrimary}>{outLabel}</T></T>
+              <T v="caption" color={c.onPrimary}>Net {Fmt.qty(r2(zr.net / outDiv))} + {Fmt.qty(zr.wastePct)}% wastage{st.zones.length > 1 ? ` (${z.name || `Zone ${zIdx + 1}`})` : ''}</T>
+            </View>
+            <View style={{ gap: 6, alignItems: 'flex-end' }}>
+              {summary.map((s) => <View key={s} style={{ backgroundColor: 'rgba(255,255,255,0.2)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5 }}><T v="bodyStrong" color={c.onPrimary}>{s}</T></View>)}
+            </View>
+          </Pressy>
+
+          <View style={{ marginTop: space.md, backgroundColor: c.surface, borderRadius: radius.md, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }}>
+            {items.map((it, k) => {
+              const cut = it.sec === 'cuts'; const area = r2(rowAreaSqft(it.r, st.unit) / outDiv); const prev = items[k - 1]?.sec === it.sec ? items[k - 1] : undefined;
+              const extra = [it.r.shape === 'tri' ? 'triangle' : it.r.shape === 'circle' ? 'circle (diameter)' : '', it.r.count && it.r.count !== '1' ? `× ${it.r.count}` : ''].filter(Boolean).join(' ');
+              return (
+                <View key={`${it.sec}${it.i}`} style={{ minHeight: 56, paddingHorizontal: 10, paddingVertical: 6, borderTopWidth: k ? 1 : 0, borderTopColor: c.border, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Pressy onPress={() => flip(it)} accessibilityLabel={cut ? 'Subtracting. Tap to add instead' : 'Adding. Tap to subtract instead'} hitSlop={8} style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: cut ? c.dangerSoft : c.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name={cut ? 'remove' : 'add'} size={18} color={cut ? c.onDangerSoft : c.onPrimarySoft} />
+                  </Pressy>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <TextInput value={it.r.label} onChangeText={(v) => patchRow(it.sec, it.i, { label: v })} onFocus={() => setActive(null)} placeholder={cut ? `Cut ${it.i + 1}` : `Area ${it.i + 1}`} placeholderTextColor={c.textFaint} accessibilityLabel="Name"
+                      style={{ fontFamily: fontFamily.semibold, fontSize: 15, color: c.text, padding: 0, minHeight: 24 }} />
+                    {extra ? <T v="caption" color={c.textFaint}>{extra}</T> : null}
+                  </View>
+                  {field(it, 'a', prev)}
+                  <T v="body" color={c.textMuted}>×</T>
+                  {field(it, 'b', prev)}
+                  <Pressy onPress={() => setMenu(it)} onLongPress={() => setMenu(it)} accessibilityLabel="Row options" style={{ minWidth: 54, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' }}>
+                    <T v="bodyStrong" color={cut && area > 0 ? c.danger : c.text}>{cut && area > 0 ? '−' : ''}{Fmt.qty(area)}</T>
+                  </Pressy>
+                </View>
+              );
+            })}
+            <Pressy onPress={addRow} accessibilityLabel="Add row" style={{ minHeight: 48, borderTopWidth: 1, borderTopColor: c.border, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>
+              <Ionicons name="add" size={20} color={c.primary} /><T v="bodyStrong" color={c.primary}>Add row</T>
+            </Pressy>
+          </View>
+          <T v="caption" color={c.textMuted} style={{ marginTop: space.sm, paddingHorizontal: space.xs }}>A new row starts with the numbers above it (green). Type only what is different, then press Next. Tap the area number for copy or delete.</T>
         </ScrollView>
 
-        <Caption>Wastage %</Caption>
-        <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Cell flex={0} value={z.waste} onChangeText={(v) => patchZone({ waste: v })} placeholder="10" label="Wastage percent" last />
-          {['5', '10', '15', '20'].map((w) => <Chip key={w} label={`${w}%`} selected={z.waste === w} onPress={() => patchZone({ waste: w })} />)}
-        </View>
+        {active ? (
+          <View style={{ backgroundColor: c.surfaceAlt, borderTopWidth: 1, borderTopColor: c.borderStrong, padding: 10, paddingBottom: Math.max(insets.bottom, 10), flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 3, gap: 8 }}>{keys(['7', '8', '9'])}{keys(['4', '5', '6'])}{keys(['1', '2', '3'])}
+              <View style={{ flexDirection: 'row', gap: 8 }}><Key k="0" wide onPress={() => type('0')} /><Key k="." onPress={() => type('.')} /></View>
+            </View>
+            <View style={{ flex: 1, gap: 8 }}>
+              <Key k="back" onPress={() => type('back')} />
+              <Key k="±" label="+ / −" onPress={flipActive} />
+              <Key k="next" onPress={next} />
+            </View>
+          </View>
+        ) : (
+          <View style={{ backgroundColor: c.surface, borderTopWidth: 1, borderTopColor: c.border, padding: space.md, paddingBottom: Math.max(insets.bottom, space.md), gap: space.sm }}>
+            {onApply && qty <= 0 && res.total > 0 ? <T v="caption" color={c.warning}>This line is in {unitLabel}: set the tile size{unit === 'box' ? ' and box size' : ''} to get a quantity.</T> : null}
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <IconButton icon="share-outline" label="Share image" tone="soft" style={{ width: 52, height: 52, borderRadius: radius.md }} onPress={() => setCardOpen(true)} />
+              {onApply ? <Button icon="checkmark" label={`${applyLabel} (${Fmt.qty(qty)} ${unitLabel})`} disabled={qty <= 0} onPress={apply} style={{ flex: 1 }} /> : <Button variant="soft" label="Share image" icon="image" disabled={res.total <= 0} onPress={() => setCardOpen(true)} style={{ flex: 1 }} />}
+            </View>
+          </View>
+        )}
 
-        <Caption>Box size & rate</Caption>
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <Cell value={z.perBox} onChangeText={(v) => patchZone({ perBox: v })} placeholder={z.boxUnit === 'pcs' ? 'Pieces / box' : 'Sq ft / box'} label="Box size" />
-          <Cell value={z.rate} onChangeText={(v) => patchZone({ rate: v })} placeholder={`Rate / ${outLabel}`} label="Rate" last />
-        </View>
-        <View style={[wrapRow, { marginTop: space.sm }]}>{(['pcs', 'sqft'] as BoxUnit[]).map((b) => <Chip key={b} label={b === 'pcs' ? 'pcs per box' : 'sq ft per box'} selected={z.boxUnit === b} onPress={() => patchZone({ boxUnit: b })} />)}</View>
-      </Card>
+        <Sheet visible={more} onClose={() => setMore(false)} title="Settings" tall footer={<Button block label="Done" onPress={() => setMore(false)} />}>
+          <Label>Measure in</Label>
+          <Seg value={st.unit} options={LEN_UNITS.map((u) => ({ v: u, label: LEN_UNIT_LABEL[u] }))} onChange={(u) => setSt((s) => ({ ...s, unit: u }))} />
+          <Label>Show result in</Label>
+          <Seg value={st.out} options={[{ v: 'sqft', label: 'sq ft' }, { v: 'sqm', label: 'sq m' }]} onChange={(o) => setSt((s) => ({ ...s, out: o }))} />
+          <Label>Wastage</Label>
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Box flex={0} value={z.waste} onChangeText={(v) => patchZone({ waste: v })} placeholder="10" label="Wastage percent" />
+            {['5', '10', '15'].map((w) => <Chip key={w} label={`${w}%`} selected={z.waste === w} onPress={() => patchZone({ waste: w })} />)}
+          </View>
+          <Label>Tile size</Label>
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+            <Box value={z.tileL} onChangeText={(v) => patchZone({ tileL: v })} placeholder="Length" label="Tile length" />
+            <T v="body" color={c.textMuted}>×</T>
+            <Box value={z.tileW} onChangeText={(v) => patchZone({ tileW: v })} placeholder="Width" label="Tile width" />
+          </View>
+          <View style={{ marginTop: space.sm }}><Seg<TileUnit> value={z.tileUnit} options={[{ v: 'in', label: 'in' }, { v: 'cm', label: 'cm' }, { v: 'mm', label: 'mm' }]} onChange={(u) => patchZone({ tileUnit: u })} /></View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm, paddingVertical: space.sm }}>
+            {TILE_PRESETS.map((p) => <Chip key={p.label} label={p.label} selected={z.tileL === p.l && z.tileW === p.w && z.tileUnit === p.unit} onPress={() => patchZone({ tileL: p.l, tileW: p.w, tileUnit: p.unit })} />)}
+          </ScrollView>
+          <Label>Box and rate</Label>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Box value={z.perBox} onChangeText={(v) => patchZone({ perBox: v })} placeholder={z.boxUnit === 'pcs' ? 'Tiles per box' : 'Sq ft per box'} label="Box size" />
+            <Box value={z.rate} onChangeText={(v) => patchZone({ rate: v })} placeholder={`Rate / ${outLabel}`} label="Rate" />
+          </View>
+          <View style={{ marginTop: space.sm }}><Seg<BoxUnit> value={z.boxUnit} options={[{ v: 'pcs', label: 'tiles per box' }, { v: 'sqft', label: 'sq ft per box' }]} onChange={(b) => patchZone({ boxUnit: b })} /></View>
+          <Label>{st.zones.length > 1 ? 'Zone (its own tile, wastage and box)' : 'Different tile in another place?'}</Label>
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+            {st.zones.length > 1 ? <Box keyboard="default" value={z.name} onChangeText={(v) => patchZone({ name: v })} placeholder="Zone name" label="Zone name" /> : null}
+            {st.zones.length > 1 ? <IconButton icon="trash-outline" label="Remove this zone" onPress={() => { setSt((s) => ({ ...s, zones: s.zones.filter((_, i) => i !== zIdx) })); setZi(Math.max(0, zIdx - 1)); }} /> : null}
+            <Button variant="soft" size="sm" icon="add" label="Add zone" onPress={() => { setSt((s) => ({ ...s, zones: [...s.zones, newZone(s.zones[s.zones.length - 1], s.zones.length + 1, settings.wastagePct)] })); setZi(st.zones.length); }} />
+          </View>
+        </Sheet>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, marginBottom: space.sm }}>
-        <T v="overline" color={c.primary}>Areas to cover</T>
-        <Button size="sm" variant="ghost" icon="add" label="Add area" onPress={() => addRow('areas')} />
+        <ActionMenu visible={!!menu} onClose={() => setMenu(null)} title={menu ? menu.r.label || (menu.sec === 'areas' ? `Area ${menu.i + 1}` : `Cut ${menu.i + 1}`) : undefined}
+          actions={menu ? [
+            { label: 'Copy row', icon: 'copy-outline', onPress: () => copyRow(menu) },
+            { label: menu.sec === 'areas' ? 'Subtract instead of add' : 'Add instead of subtract', icon: menu.sec === 'areas' ? 'remove-circle-outline' : 'add-circle-outline', onPress: () => flip(menu) },
+            { label: 'Delete row', icon: 'trash-outline', danger: true, onPress: () => removeRow(menu) },
+          ] : []} />
+        <CalcCardSheet visible={cardOpen} onClose={() => setCardOpen(false)} state={st} meta={{ title: 'Tile & marble calculation' }} />
       </View>
-      {renderRows('areas')}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}>
-        {ROOM_PRESETS.map((p) => <Chip key={p} label={p} icon="add" onPress={() => addRow('areas', undefined, p)} />)}
-      </ScrollView>
-
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.lg, marginBottom: space.sm }}>
-        <T v="overline" color={c.danger}>Deductions (door, column, cut-out)</T>
-        <Button size="sm" variant="ghost" icon="add" label="Add" onPress={() => addRow('cuts')} />
-      </View>
-      {z.cuts.length === 0 ? <T v="caption" color={c.textFaint} style={{ marginBottom: space.md }}>None</T> : null}
-      {renderRows('cuts')}
-
-      {undo ? <Button size="sm" variant="soft" icon="arrow-undo" label="Undo delete" onPress={restore} style={{ alignSelf: 'flex-start', marginBottom: space.md }} /> : null}
-
-      <Card style={{ gap: 6, backgroundColor: c.primarySoft, marginTop: space.md }}>
-        {res.zones.length > 1 ? res.zones.map((x, i) => <Line key={i} k={x.name || `Zone ${i + 1}`} v={`${Fmt.qty(r2(x.total / outDiv))} ${outLabel}`} />) : null}
-        {res.zones.length > 1 ? <View style={{ height: 1, backgroundColor: c.borderStrong, marginVertical: 4 }} /> : null}
-        <Line k="Net area" v={`${Fmt.qty(r2(res.net / outDiv))} ${outLabel}`} />
-        <Line k="Wastage" v={`+ ${Fmt.qty(r2(res.wastage / outDiv))} ${outLabel}`} />
-        <View style={{ height: 1, backgroundColor: c.borderStrong, marginVertical: 4 }} />
-        <Line k="Order quantity" v={`${Fmt.qty(res.totalOut)} ${outLabel}`} strong />
-        {res.pieces > 0 ? <Line k="Tiles needed" v={`${res.pieces} pcs`} /> : null}
-        {res.boxes > 0 ? <Line k="Boxes needed" v={`${res.boxes} boxes`} /> : null}
-        {res.amount > 0 ? <Line k="Estimated amount" v={Fmt.money(res.amount)} strong /> : null}
-      </Card>
-    </Sheet>
-    <CalcCardSheet visible={cardOpen} onClose={() => setCardOpen(false)} state={st} meta={{ title: 'Tile & marble calculation' }} />
-    </>
+    </Modal>
   );
 }
 
-function Line({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
+function Key({ k, onPress, wide, label }: { k: string; onPress: () => void; wide?: boolean; label?: string }) {
   const { c } = useTheme();
-  return <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><T v={strong ? 'bodyStrong' : 'body'} color={c.onPrimarySoft}>{k}</T><T v={strong ? 'heading' : 'bodyStrong'} color={c.onPrimarySoft}>{v}</T></View>;
+  const fn = k === 'back' || k === '±'; const nx = k === 'next';
+  return (
+    <Pressy onPress={onPress} haptics="light" scale={0.94} accessibilityLabel={k === 'back' ? 'Delete last digit' : k === 'next' ? 'Next field' : k === '±' ? 'Switch between add and subtract' : k}
+      style={{ flex: wide ? 2 : 1, height: 52, borderRadius: radius.sm, backgroundColor: nx ? c.primary : fn ? c.borderStrong : c.surface, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 }}>
+      {k === 'back' ? <Ionicons name="backspace-outline" size={24} color={c.text} /> : nx ? <><T v="bodyStrong" color={c.onPrimary}>Next</T><Ionicons name="chevron-forward" size={18} color={c.onPrimary} /></> : <T v={fn ? 'bodyStrong' : 'title'} color={c.text}>{label ?? k}</T>}
+    </Pressy>
+  );
 }
