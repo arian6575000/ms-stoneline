@@ -274,6 +274,19 @@ const MIGRATIONS: string[] = [
   ALTER TABLE bills ADD COLUMN show_calc INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE quotations ADD COLUMN show_calc INTEGER NOT NULL DEFAULT 0;
   `,
+  // v3 — saved calculations (history of the Calculator screen)
+  `
+  CREATE TABLE calc_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    total REAL NOT NULL DEFAULT 0,
+    state_json TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_calc_history_updated ON calc_history(updated_at);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
