@@ -16,7 +16,7 @@ export const BACKUP_VERSION = 1;
 // Parents before children so foreign keys hold on restore.
 export const TABLES = [
   'customers', 'sites', 'site_tasks', 'products', 'stock_log', 'bills', 'bill_items', 'payments', 'quotations', 'quotation_items',
-  'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'employees', 'attendance', 'employee_payments', 'expenses', 'attachments',
+  'suppliers', 'purchases', 'purchase_items', 'supplier_payments', 'employees', 'attendance', 'employee_payments', 'expenses', 'attachments', 'calc_history',
 ] as const;
 type Table = (typeof TABLES)[number];
 
@@ -40,6 +40,7 @@ const COLS: Record<Table, string[]> = {
   employee_payments: ['id', 'employee_id', 'kind', 'amount', 'date', 'note'],
   expenses: ['id', 'category', 'amount', 'date', 'payee', 'note', 'site_id', 'created_at'],
   attachments: ['id', 'site_id', 'customer_id', 'kind', 'name', 'file', 'mime', 'size', 'created_at'],
+  calc_history: ['id', 'title', 'summary', 'total', 'state_json', 'created_at', 'updated_at'],
 };
 /** Foreign-key column → parent table (used to remap ids on merge). */
 const FK: Record<string, Table> = {
