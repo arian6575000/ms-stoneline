@@ -75,6 +75,7 @@ export interface AttendanceRow { id: number; employeeId: number; date: string; s
 export interface EmployeePayment { id: number; employeeId: number; kind: EmpPayKind; amount: number; date: number; note: string }
 
 export interface Expense { id: number; category: string; amount: number; date: number; payee: string; note: string; siteId: number | null; createdAt: number }
+export interface CalcHistory { id: number; title: string; summary: string; total: number; stateJson: string; createdAt: number; updatedAt: number }
 export interface Attachment { id: number; siteId: number | null; customerId: number | null; kind: string; name: string; file: string; mime: string; size: number; createdAt: number }
 export interface StockLog { id: number; productId: number; change: number; reason: string; ref: string; at: number }
 
