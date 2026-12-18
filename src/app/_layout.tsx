@@ -4,7 +4,6 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SQLite from 'expo-sqlite';
-import * as ScreenCapture from 'expo-screen-capture';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, useFonts } from '@expo-google-fonts/inter';
 import { AppProvider, useApp } from '../ctx/AppContext';
@@ -43,8 +42,6 @@ export default function RootLayout() {
   const [locked, setLocked] = useState(false);
   const [minSplash, setMinSplash] = useState(false);
 
-  // Customer data: no screenshots / screen recording, and the recents thumbnail is blanked (Android FLAG_SECURE).
-  useEffect(() => { ScreenCapture.preventScreenCaptureAsync().catch(() => {}); }, []);
   useEffect(() => { const id = setTimeout(() => setMinSplash(true), 1300); return () => clearTimeout(id); }, []);
 
   useEffect(() => {
