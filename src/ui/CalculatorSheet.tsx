@@ -7,13 +7,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../ctx/ThemeContext';
 import { useApp } from '../ctx/AppContext';
+import { Repo } from '../db/repo';
 import { UNIT_LABEL } from '../db/types';
 import { Fmt } from '../lib/format';
 import { haptic } from '../lib/haptics';
 import { fontFamily, radius, space } from '../lib/theme';
 import {
   BoxUnit, CalcRow, CalcState, CalcZone, calcNote, computeCalc, createState, LEN_UNIT_LABEL, LenUnit, newRow, newZone, normalizeState, qtyForUnit,
-  rowAreaSqft, rowInvalid, SQFT_PER_SQM, TILE_PRESETS, TileUnit,
+  historyMeta, rowAreaSqft, rowInvalid, SQFT_PER_SQM, TILE_PRESETS, TileUnit,
 } from '../lib/tileCalc';
 import { Button, Chip, IconButton, Pressy, T } from './kit';
 import { ActionMenu, Sheet } from './Sheet';
@@ -27,9 +28,6 @@ interface Item { sec: Sec; i: number; r: CalcRow }
 interface Active { sec: Sec; i: number; f: Field }
 const LEN_UNITS: LenUnit[] = ['ft', 'ftin', 'in', 'm', 'cm', 'mm'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Standalone calculator (no bill attached) keeps its last state while the app is open. */
-let standaloneDraft: CalcState | null = null;
 
 function Seg<K extends string>({ value, options, onChange }: { value: K; options: { v: K; label: string }[]; onChange: (v: K) => void }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>{options.map((o) => <Chip key={o.v} label={o.label} selected={value === o.v} onPress={() => onChange(o.v)} />)}</View>;
@@ -46,19 +44,22 @@ function Box({ value, onChangeText, placeholder, label, keyboard = 'decimal-pad'
   );
 }
 
-export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use this area', unit = 'sqft', initial }: {
+export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use this area', unit = 'sqft', initial, historyId }: {
   visible: boolean; onClose: () => void; onApply?: (r: CalcApply) => void; applyLabel?: string;
   /** Unit of the bill line this calculation fills (sqft, sqm, box, pcs, slab…): the quantity is converted to it. */
   unit?: string;
   /** Saved calculation to continue editing; null / undefined starts fresh. */
   initial?: CalcState | null;
+  /** Standalone calculator: the saved-calculation entry being edited (null = a new one). Every change is saved to the history automatically. */
+  historyId?: number | null;
 }) {
   const { c } = useTheme();
-  const { settings } = useApp();
+  const { settings, bump } = useApp();
   const insets = useSafeAreaInsets();
   const [st, setSt] = useState<CalcState>(() => createState(settings.wastagePct));
   const [zi, setZi] = useState(0);
   const [active, setActive] = useState<Active | null>(null);
+  const hid = useRef<number | null>(null); const loaded = useRef('');
   const fresh = useRef(false); // next key replaces the field's value (like select-all)
   const [more, setMore] = useState(false);
   const [menu, setMenu] = useState<Item | null>(null);
@@ -66,10 +67,22 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
 
   useEffect(() => {
     if (!visible) return;
-    const s = initial ? normalizeState(initial, settings.wastagePct) : !onApply && standaloneDraft ? standaloneDraft : createState(settings.wastagePct);
+    const s = initial ? normalizeState(initial, settings.wastagePct) : createState(settings.wastagePct);
     setSt(s); setZi(0); setMenu(null); setMore(false); setActive(null);
+    hid.current = historyId ?? null; loaded.current = JSON.stringify(s);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (visible && !onApply) standaloneDraft = st; }, [st, visible, onApply]);
+
+  // History: the standalone calculator saves every change (after a short pause); a bill line saves when it is applied.
+  const saveHistory = async (state: CalcState) => {
+    const m = historyMeta(state); if (m.total <= 0) return;
+    try { hid.current = await Repo.saveCalcHistory({ id: hid.current, title: m.title, summary: m.summary, total: m.total, stateJson: JSON.stringify(state) }); bump(); } catch { /* history is best effort */ }
+  };
+  useEffect(() => {
+    if (!visible || onApply) return;
+    if (JSON.stringify(st) === loaded.current) return; // unchanged since it was loaded: nothing to save
+    const id = setTimeout(() => saveHistory(st), 700);
+    return () => clearTimeout(id);
+  }, [st]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zIdx = Math.min(zi, st.zones.length - 1);
   const z = st.zones[zIdx];
@@ -147,7 +160,7 @@ export function CalculatorSheet({ visible, onClose, onApply, applyLabel = 'Use t
 
   const summary = [res.pieces > 0 ? `${res.pieces} tiles` : '', res.boxes > 0 ? `${res.boxes} boxes` : ''].filter(Boolean);
   const stripText = [LEN_UNIT_LABEL[st.unit], `${z.waste || 0}% wastage`, z.tileL && z.tileW ? `Tile ${z.tileL} × ${z.tileW} ${z.tileUnit}` : 'Set tile size'].join('  ·  ');
-  const apply = () => { if (!onApply) return; onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); };
+  const apply = () => { if (!onApply) return; saveHistory(st); onApply({ qty, sqft: res.total, sqm: res.totalSqm, pieces: res.pieces, boxes: res.boxes, note: calcNote(res, st), state: st }); onClose(); };
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
