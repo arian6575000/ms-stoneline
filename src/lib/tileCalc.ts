@@ -174,3 +174,13 @@ export function calcShort(v: CalcView): string[] {
     return `${head}${adds}${cuts ? ` − ${cuts}` : ''} · ${z.wastePct}% wastage = ${z.total} ${v.unit}${z.pieces ? ` · ${z.pieces} pcs` : ''}${z.boxes ? ` · ${z.boxes} boxes` : ''}`;
   });
 }
+
+/** Title / summary line of a calculation for the saved-calculations list ('' title never; empty calculation → total 0, not saved). */
+export function historyMeta(s: CalcState): { title: string; summary: string; total: number } {
+  const res = computeCalc(s);
+  const labels = s.zones.flatMap((z) => z.areas.filter((r) => rowAreaSqft(r, s.unit) > 0).map((r) => r.label.trim()).filter(Boolean));
+  const title = labels.length ? labels.slice(0, 2).join(', ') + (labels.length > 2 ? ` +${labels.length - 2}` : '') : 'Calculation';
+  const unit = s.out === 'sqm' ? 'sq m' : 'sq ft';
+  const summary = [`${res.totalOut} ${unit}`, res.pieces ? `${res.pieces} tiles` : '', res.boxes ? `${res.boxes} boxes` : ''].filter(Boolean).join(' · ');
+  return { title, summary, total: res.totalOut };
+}

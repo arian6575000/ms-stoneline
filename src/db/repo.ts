@@ -3,7 +3,7 @@ import type { Db } from './schema';
 import { migrate } from './schema';
 import {
   Attachment, AttendanceRow, AttendanceStatus, Bill, BillItem, BillStatus, Customer, CustomerWithBalance, DEFAULT_SETTINGS, DEFAULT_STAGES, Employee,
-  EmployeePayment, EmployeeSummary, Expense, LineInput, PayMethod, Payment, Product, ProductType, Purchase, PurchaseItem, QuoteItem, QuoteStatus,
+  CalcHistory, EmployeePayment, EmployeeSummary, Expense, LineInput, PayMethod, Payment, Product, ProductType, Purchase, PurchaseItem, QuoteItem, QuoteStatus,
   Quotation, Settings, Site, SiteStatus, SiteTask, StockLog, Supplier, SupplierPayment, SupplierWithBalance, Unit,
 } from './types';
 
@@ -486,6 +486,20 @@ export const Repo = {
   },
   async deleteEmployeePayment(id: number) { await db.runAsync('DELETE FROM employee_payments WHERE id = ?', [id]); },
 
+  // ---------------- Calculator history ----------------
+  async listCalcHistory(): Promise<CalcHistory[]> {
+    return (await db.getAllAsync<any>('SELECT * FROM calc_history ORDER BY updated_at DESC, id DESC')).map((r) => ({ id: r.id, title: r.title, summary: r.summary, total: r.total, stateJson: r.state_json, createdAt: r.created_at, updatedAt: r.updated_at }));
+  },
+  /** Insert or update one saved calculation. A new entry whose state is identical to an existing one only refreshes that one (no duplicates). */
+  async saveCalcHistory(h: { id?: number | null; title: string; summary: string; total: number; stateJson: string }): Promise<number> {
+    const t = now();
+    if (h.id) { await db.runAsync('UPDATE calc_history SET title=?, summary=?, total=?, state_json=?, updated_at=? WHERE id=?', [h.title, h.summary, h.total, h.stateJson, t, h.id]); return h.id; }
+    const same = await db.getFirstAsync<any>('SELECT id FROM calc_history WHERE state_json = ?', [h.stateJson]);
+    if (same) { await db.runAsync('UPDATE calc_history SET updated_at=? WHERE id=?', [t, same.id]); return same.id; }
+    return (await db.runAsync('INSERT INTO calc_history (title, summary, total, state_json, created_at, updated_at) VALUES (?,?,?,?,?,?)', [h.title, h.summary, h.total, h.stateJson, t, t])).lastInsertRowId;
+  },
+  async deleteCalcHistory(id: number) { await db.runAsync('DELETE FROM calc_history WHERE id = ?', [id]); },
+
   // ---------------- Expenses ----------------
   async listExpenses(f: { from?: number; to?: number; category?: string; siteId?: number } = {}): Promise<Expense[]> {
     const where: string[] = []; const p: any[] = [];
@@ -546,7 +560,7 @@ export const Repo = {
   // ---------------- Danger zone ----------------
   async eraseAll(inTransaction = false) {
     const wipe = async () => {
-      for (const t of ['attachments', 'expenses', 'employee_payments', 'attendance', 'employees', 'supplier_payments', 'purchase_items', 'purchases', 'suppliers', 'quotation_items', 'quotations', 'payments', 'bill_items', 'bills', 'stock_log', 'products', 'site_tasks', 'sites', 'customers']) await db.runAsync(`DELETE FROM ${t}`);
+      for (const t of ['calc_history', 'attachments', 'expenses', 'employee_payments', 'attendance', 'employees', 'supplier_payments', 'purchase_items', 'purchases', 'suppliers', 'quotation_items', 'quotations', 'payments', 'bill_items', 'bills', 'stock_log', 'products', 'site_tasks', 'sites', 'customers']) await db.runAsync(`DELETE FROM ${t}`);
     };
     if (inTransaction) await wipe(); else await db.withTransactionAsync(wipe);
   },
